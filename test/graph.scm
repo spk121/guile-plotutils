@@ -524,4 +524,12 @@ what was written to its error port."
       (lambda (key subr message args . rest)
         (string-contains (apply format #f message args) "spacing")))))
 
+;; Regression: a tick spacing far larger than the axis range overflowed
+;; a fixed-size buffer when the tick label was printed.
+(test-assert "a huge tick spacing doesn't overflow the tick label buffer"
+  (string-contains (svg-of (lambda (port)
+                             (graph '(1 2 3) '(1 2 3) #:x-limits '(0 10 1e300)
+                                    #:output-format "svg" #:outp port)))
+                   "<svg"))
+
 (test-end "graph.scm")

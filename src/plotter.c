@@ -350,7 +350,8 @@ static bool prepare_axis (FILE *errfile, Axis *axisp, Transform *trans,
                           bool round_to_next_tick, bool log_axis,
                           bool reverse_axis, bool switch_axis_end,
                           bool omit_ticks);
-static void print_tick_label (char *labelbuf, const Axis *axis,
+static void print_tick_label (char *labelbuf, size_t labelbuf_size,
+                              const Axis *axis,
                               const Transform *transform, double val);
 static bool scale1 (double min, double max, double *tick_spacing,
                     int *tick_spacing_type);
@@ -364,8 +365,8 @@ static void transpose_portmanteau (int *val);
  */
 
 static void
-print_tick_label (char *labelbuf, const Axis *axis, const Transform *transform,
-                  double val)
+print_tick_label (char *labelbuf, size_t labelbuf_size, const Axis *axis,
+                  const Transform *transform, double val)
 {
   int prec;
   char *eloc, *ptr;
@@ -395,7 +396,7 @@ print_tick_label (char *labelbuf, const Axis *axis, const Transform *transform,
       char *fptr = floatbuf;
       double prefactor;
 
-      sprintf (labelbuf_tmp, "%e", val);
+      snprintf (labelbuf_tmp, sizeof labelbuf_tmp, "%e", val);
       if ((eloc = strchr (labelbuf_tmp, (int)'e')) == NULL)
         return;
 
@@ -403,7 +404,7 @@ print_tick_label (char *labelbuf, const Axis *axis, const Transform *transform,
         /* a hack: this must be a power of 10, so just print "10^bar" */
         {
           sscanf (++eloc, "%d", &exponent);
-          sprintf (dst, "10\\sp%d\\ep", exponent);
+          snprintf (dst, labelbuf_size, "10\\sp%d\\ep", exponent);
           return;
         }
 
@@ -415,7 +416,7 @@ print_tick_label (char *labelbuf, const Axis *axis, const Transform *transform,
           return;
         }
 
-      while (src < eloc)
+      while (src < eloc && fptr < floatbuf + sizeof floatbuf - 1)
         *fptr++ = *src++;
       *fptr = '\0';
       sscanf (floatbuf, "%lf", &prefactor); /* get foo */
@@ -425,7 +426,8 @@ print_tick_label (char *labelbuf, const Axis *axis, const Transform *transform,
           = (axis->type == A_LINEAR
                  ? axis->tick_spacing
                  : axis->subsubtick_spacing); /* user-specified, for log axis*/
-      sprintf (incrbuf, "%f", spacing / pow (10.0, (double)exponent));
+      snprintf (incrbuf, sizeof incrbuf, "%f",
+                spacing / pow (10.0, (double)exponent));
       ptr = strchr (incrbuf, (int)'.');
       prec = 0;
       if (ptr != NULL)
@@ -442,7 +444,8 @@ print_tick_label (char *labelbuf, const Axis *axis, const Transform *transform,
 
       /* \sp ... \ep is start_superscript ... end_superscript, and \r6 is
          right-shift by 1/6 em.  \mu is the `times' character. */
-      sprintf (dst, "%.*f\\r6\\mu10\\sp%d\\ep", prec, prefactor, exponent);
+      snprintf (dst, labelbuf_size, "%.*f\\r6\\mu10\\sp%d\\ep", prec,
+                prefactor, exponent);
 
       return;
     }
@@ -453,7 +456,7 @@ print_tick_label (char *labelbuf, const Axis *axis, const Transform *transform,
         /* a hack: this must be a (small) power of 10, so we'll just use
            %g format (same as %f, no trailing zeroes) */
         {
-          sprintf (labelbuf, "%.9g", val);
+          snprintf (labelbuf, labelbuf_size, "%.9g", val);
           return;
         }
 
@@ -462,7 +465,7 @@ print_tick_label (char *labelbuf, const Axis *axis, const Transform *transform,
           = (axis->type == A_LINEAR
                  ? axis->tick_spacing
                  : axis->subsubtick_spacing); /* user-specified, for log axis*/
-      sprintf (incrbuf, "%.9f", spacing);
+      snprintf (incrbuf, sizeof incrbuf, "%.9f", spacing);
       ptr = strchr (incrbuf, (int)'.');
       prec = 0;
       if (ptr != NULL)
@@ -476,7 +479,7 @@ print_tick_label (char *labelbuf, const Axis *axis, const Transform *transform,
                 prec = count;
             }
         }
-      sprintf (labelbuf, "%.*f", prec, val);
+      snprintf (labelbuf, labelbuf_size, "%.*f", prec, val);
       return;
     }
 }
@@ -1603,7 +1606,8 @@ draw_frame_of_graph (Multigrapher *multigrapher, bool draw_canvas)
                              * fabs (multigrapher->tick_size))
                          + multigrapher->half_line_width));
               print_tick_label (
-                  labelbuf, &multigrapher->x_axis, &multigrapher->x_trans,
+                  labelbuf, sizeof labelbuf, &multigrapher->x_axis,
+                  &multigrapher->x_trans,
                   (multigrapher->x_axis.type == A_LOG10) ? pow (10.0, xval)
                                                          : xval);
               pl_alabel_r (multigrapher->plotter, 'c', 't', labelbuf);
@@ -1629,7 +1633,8 @@ draw_frame_of_graph (Multigrapher *multigrapher, bool draw_canvas)
                              * fabs (multigrapher->tick_size))
                          + multigrapher->half_line_width));
               print_tick_label (
-                  labelbuf, &multigrapher->x_axis, &multigrapher->x_trans,
+                  labelbuf, sizeof labelbuf, &multigrapher->x_axis,
+                  &multigrapher->x_trans,
                   (multigrapher->x_axis.type == A_LOG10) ? pow (10.0, xval)
                                                          : xval);
               pl_alabel_r (multigrapher->plotter, 'c', 'b', labelbuf);
@@ -1852,7 +1857,8 @@ draw_frame_of_graph (Multigrapher *multigrapher, bool draw_canvas)
                          + multigrapher->half_line_width),
                   YV (yval));
               print_tick_label (
-                  labelbuf, &multigrapher->y_axis, &multigrapher->y_trans,
+                  labelbuf, sizeof labelbuf, &multigrapher->y_axis,
+                  &multigrapher->y_trans,
                   (multigrapher->y_axis.type == A_LOG10) ? pow (10.0, yval)
                                                          : yval);
               new_width = pl_flabelwidth_r (multigrapher->plotter, labelbuf);
@@ -1884,7 +1890,8 @@ draw_frame_of_graph (Multigrapher *multigrapher, bool draw_canvas)
                          + multigrapher->half_line_width),
                   YV (yval));
               print_tick_label (
-                  labelbuf, &multigrapher->y_axis, &multigrapher->y_trans,
+                  labelbuf, sizeof labelbuf, &multigrapher->y_axis,
+                  &multigrapher->y_trans,
                   (multigrapher->y_axis.type == A_LOG10) ? pow (10.0, yval)
                                                          : yval);
               new_width = pl_flabelwidth_r (multigrapher->plotter, labelbuf);
@@ -2419,7 +2426,7 @@ plot_abscissa_log_subsubtick (Multigrapher *multigrapher, double xval)
   /* label subsubtick if it seems appropriate */
   if (multigrapher->x_axis.user_specified_subsubticks)
     {
-      print_tick_label (labelbuf, &multigrapher->x_axis,
+      print_tick_label (labelbuf, sizeof labelbuf, &multigrapher->x_axis,
                         &multigrapher->x_trans, pow (10.0, xval));
       if (!multigrapher->y_axis.switch_axis_end)
         {
@@ -2531,7 +2538,7 @@ plot_ordinate_log_subsubtick (Multigrapher *multigrapher, double yval)
     {
       double new_width;
 
-      print_tick_label (labelbuf, &multigrapher->y_axis,
+      print_tick_label (labelbuf, sizeof labelbuf, &multigrapher->y_axis,
                         &multigrapher->y_trans, pow (10.0, yval));
       if (!multigrapher->x_axis.switch_axis_end)
         {
