@@ -1,13 +1,22 @@
+# Build, check and sign the source tarball, and attach it to the GitHub
+# release for a tag.  Runs when a release tag is pushed, or by hand
+# (Actions > Release > Run workflow) for a tag that already exists.
 name: Release
 
 on:
   push:
     tags:
       - 'v*'        # Trigger on tags like v1.2.3
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (it must already exist)'
+        required: true
 
 env:
   DEBIAN_FRONTEND: noninteractive
   TZ: America/Los_Angeles
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build-and-release:
@@ -16,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 0   # Needed for proper versioning if you use it
 
       - name: install packages
@@ -34,7 +44,7 @@ jobs:
 
       - name: Get version from tag
         id: get_version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+        run: echo "VERSION=$TAG" >> $GITHUB_OUTPUT
 
       - name: Import GPG signing key
         id: import_gpg
@@ -71,6 +81,7 @@ jobs:
             ${{ steps.dist.outputs.tar_file }}
             ${{ steps.dist.outputs.tar_file }}.asc
             ${{ steps.dist.outputs.tar_file }}.sha256
+          tag_name: ${{ env.TAG }}
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
