@@ -939,9 +939,11 @@ delete_multigrapher (Multigrapher *multigrapher)
 {
   int retval;
 
+  /* Delete the Plotter even if closing it fails, or it is leaked (and
+     the caller closes the streams it writes to).  */
   retval = pl_closepl_r (multigrapher->plotter);
-  if (retval >= 0)
-    retval = pl_deletepl_r (multigrapher->plotter);
+  if (pl_deletepl_r (multigrapher->plotter) < 0)
+    retval = -1;
 
   free ((char *)multigrapher->title);
   free ((char *)multigrapher->title_font_name);
