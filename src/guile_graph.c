@@ -1026,20 +1026,27 @@ gupl_title_font_name_x (SCM s_graph, SCM s_name)
   return SCM_UNSPECIFIED;
 }
 
+/* Make room to retire the graph's symbol font name.  Call this before
+   allocating the new name: it can throw, which would leak a name not yet
+   owned by the graph.  */
+static void
+reserve_retired_font_name (graph_t *c_graph)
+{
+  c_graph->retired_font_names
+      = xrealloc (c_graph->retired_font_names,
+                  (c_graph->n_retired_font_names + 1) * sizeof (char *));
+}
+
 /* Make NAME (malloc'd) the graph's symbol font name, for data read from
    now on.  Points already read may use the old name, so it is kept until
-   they are freed rather than freed now.  */
+   they are freed rather than freed now.  Room to keep it must have been
+   made with reserve_retired_font_name; this function doesn't throw.  */
 static void
 set_symbol_font_name (graph_t *c_graph, char *name)
 {
   if (c_graph->owns_symbol_font_name && c_graph->symbol_font_name)
-    {
-      c_graph->retired_font_names
-          = xrealloc (c_graph->retired_font_names,
-                      (c_graph->n_retired_font_names + 1) * sizeof (char *));
-      c_graph->retired_font_names[c_graph->n_retired_font_names++]
-          = (char *)c_graph->symbol_font_name;
-    }
+    c_graph->retired_font_names[c_graph->n_retired_font_names++]
+        = (char *)c_graph->symbol_font_name;
   c_graph->symbol_font_name = name;
   c_graph->owns_symbol_font_name = true;
   c_graph->new_symbol_font_name = true;
@@ -1052,6 +1059,7 @@ gupl_symbol_font_name_x (SCM s_graph, SCM s_name)
   SCM_ASSERT (_scm_is_graph (s_graph), s_graph, SCM_ARG1, "symbol-font-name!");
   SCM_ASSERT (scm_is_string (s_name), s_name, SCM_ARG2, "symbol-font-name!");
   c_graph = _scm_to_graph (s_graph);
+  reserve_retired_font_name (c_graph);
   set_symbol_font_name (c_graph, scm_to_locale_string (s_name));
   return SCM_UNSPECIFIED;
 }
@@ -1095,7 +1103,10 @@ gupl_dataset_style_x (SCM s_graph, SCM s_symbol, SCM s_symbol_size,
   c_graph->symbol_size = symbol_size;
   c_graph->new_symbol_size = true;
   {
-    char *name = scm_to_locale_string (s_font_name);
+    char *name;
+
+    reserve_retired_font_name (c_graph);
+    name = scm_to_locale_string (s_font_name);
 
     if (c_graph->symbol_font_name
         && strcmp (name, c_graph->symbol_font_name) == 0)
