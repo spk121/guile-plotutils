@@ -1,0 +1,70 @@
+#!/bin/sh
+# Smoke-test a guile-plotutils container image: check that Guile in it can
+# load both modules and draw, to standard output and to a file in a
+# directory mounted at /work, as the README describes.
+#
+#   tools/test-docker-image IMAGE
+#
+# Exits nonzero if any check fails.
+
+set -eu
+
+if [ $# -ne 1 ]; then
+    echo "usage: $0 IMAGE" >&2
+    exit 2
+fi
+image=$1
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+status=0
+
+check () {
+    # check NAME FILE PATTERN: FILE must contain PATTERN
+    if grep -q "$3" "$2"; then
+        echo "PASS: $1"
+    else
+        echo "FAIL: $1" >&2
+        status=1
+    fi
+}
+
+echo "Testing $image"
+
+# (plotutils graph), writing SVG to standard output
+docker run --rm "$image" guile -c '
+  (use-modules (plotutils graph))
+  (graph (quote (0 1 2 3 4)) (quote (0 1 4 9 16))
+         #:output-format "svg" #:top-label "y = x^2")' > "$work/graph.svg" \
+    || true
+check "graph writes an SVG plot to standard output" "$work/graph.svg" '<polyline'
+
+# (plotutils plot), the libplot interface
+docker run --rm "$image" guile -c '
+  (use-modules (plotutils plot))
+  (let ((p (newpl "svg" (current-output-port) (current-error-port)
+                  (newplparams))))
+    (openpl! p)
+    (space! p 0 0 10 10)
+    (line! p 0 0 10 10)
+    (closepl! p)
+    (deletepl! p))' > "$work/plot.svg" || true
+check "the libplot interface draws an SVG" "$work/plot.svg" '<svg'
+
+# a script in the mounted /work directory, writing a file there
+cat > "$work/myplot.scm" <<'SCM'
+(use-modules (plotutils graph))
+(call-with-output-file "myplot.svg"
+  (lambda (port)
+    (graph (quote (1 2 3)) (quote (3 1 2)) #:output-format "svg" #:outp port)))
+SCM
+# as the README suggests, run as the calling user, so the file is theirs
+docker run --rm --user "$(id -u):$(id -g)" -v "$work:/work" "$image" \
+    guile myplot.scm || true
+if [ -f "$work/myplot.svg" ]; then
+    check "a script in /work writes its plot to /work" "$work/myplot.svg" '<svg'
+else
+    echo "FAIL: a script in /work writes its plot to /work (no file)" >&2
+    status=1
+fi
+
+exit $status

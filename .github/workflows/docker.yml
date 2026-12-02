@@ -1,0 +1,75 @@
+# Build the Docker image (Guile 3.0, libplot and guile-plotutils
+# installed), smoke-test it, push it to ghcr.io/<owner>/<repo>, then test
+# the pushed image again as a user would pull it.  Runs when a release tag
+# is pushed, or by hand (Actions > Docker > Run workflow) for a tag that
+# already exists.
+name: Docker
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build (it must already exist)'
+        required: true
+      latest:
+        description: 'Also tag the image as latest (untick for an old release)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      # a tag push always moves latest; a manual run only when asked
+      LATEST: ${{ github.event_name == 'push' || inputs.latest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      # Build into the local Docker daemon first, so the image is tested
+      # before anything is pushed.  (The test suite also runs during the
+      # build, in the Dockerfile's build stage.)
+      - name: Build
+        run: |
+          docker build --pull -t "$IMAGE:$TAG" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$TAG" \
+            --label "org.opencontainers.image.description=Guile 3.0 with guile-plotutils, bindings to GNU libplot" \
+            --label "org.opencontainers.image.licenses=GPL-3.0-or-later" \
+            .
+
+      - name: Test the built image
+        run: tools/test-docker-image "$IMAGE:$TAG"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Push
+        run: |
+          docker push "$IMAGE:$TAG"
+          if [ "$LATEST" = true ]; then
+            docker tag "$IMAGE:$TAG" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+
+      # Remove the local copies, so this test pulls the image from the
+      # registry, as someone trying guile-plotutils would.
+      - name: Test the pushed image
+        run: |
+          docker image rm "$IMAGE:$TAG"
+          [ "$LATEST" != true ] || docker image rm "$IMAGE:latest"
+          tools/test-docker-image "$IMAGE:$TAG"
