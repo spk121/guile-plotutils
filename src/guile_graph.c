@@ -26,6 +26,8 @@
 
 #define _GNU_SOURCE
 #include <libguile.h>
+#include <limits.h>
+#include <stdint.h>
 #include <unistd.h>
 #include <string.h>
 #include <math.h>
@@ -257,8 +259,8 @@ struct graph
 
   /* for storage of data points (if we're not acting as a filter) */
   Point *p;          /* points array */
-  int points_length; /* length of the points array, in points */
-  int no_of_points;  /* number of points stored in it */
+  size_t points_length; /* length of the points array, in points */
+  size_t no_of_points;  /* number of points stored in it */
 
   /* support for multigraphing */
   double reposition_trans_x, reposition_trans_y;
@@ -312,7 +314,8 @@ static int print_graph (SCM x, SCM port, scm_print_state *pstate);
 static bool parse_pen_string (const char *pen_s,
                               char *pen_colors[NO_OF_LINEMODES]);
 static dataset_status_t read_vector_dataset (VecReader *reader, Point **p_addr,
-                                             int *length, int *no_of_points);
+                                             size_t *length,
+                                             size_t *no_of_points);
 static dataset_status_t read_vector_point (VecReader *reader, Point *point);
 static dataset_status_t read_point_from_list (VecReader *reader, Point *point);
 static void replace_graph_string_from_scm (const char **slot, bool *owned,
@@ -332,12 +335,24 @@ scm_to_int_arg (SCM x)
   return scm_to_int (scm_is_exact (x) ? x : scm_inexact_to_exact (x));
 }
 
-#define NEW_POINT_ARRAY_LENGTH(old_len)                                       \
-  ((old_len) <= 0                                                             \
-       ? 1024 /* an empty array must still grow */                            \
-       : (old_len) * sizeof (Point) < 10000000                                \
-             ? 2 * (old_len)                                                  \
-             : (old_len) + (int)(10000000 / sizeof (Point)))
+/* The length to grow a points array of OLD_LEN points to: double it, but
+   by at most 10MB at a time.  Throws out-of-memory if it can't grow, so
+   that the size in bytes can't overflow.  */
+static size_t
+new_point_array_length (size_t old_len)
+{
+  const size_t max_len = SIZE_MAX / sizeof (Point);
+  size_t step;
+
+  if (old_len == 0)
+    return 1024; /* an empty array must still grow */
+  if (old_len >= max_len)
+    scm_error (scm_from_latin1_symbol ("out-of-memory"), "xy-data!",
+               "Out of memory", SCM_EOL, SCM_BOOL_F);
+  step = (old_len * sizeof (Point) < 10000000 ? old_len
+                                              : 10000000 / sizeof (Point));
+  return (step > max_len - old_len ? max_len : old_len + step);
+}
 
 void
 initialize_struct_graph (graph_t *p)
@@ -669,7 +684,7 @@ gupl_new_graph (void)
   graph_t *c_graph;
   SCM s_graph;
 
-  c_graph = (graph_t *)scm_malloc (sizeof (graph_t));
+  c_graph = (graph_t *)xmalloc (sizeof (graph_t));
   initialize_struct_graph (c_graph);
   SCM_NEWSMOB (s_graph, graph_tag, c_graph);
   return (s_graph);
@@ -923,7 +938,7 @@ gupl_fill_fraction_x (SCM s_graph, SCM s_fraction)
               "fill-fraction!");
   c_graph = _scm_to_graph (s_graph);
   c_graph->local_fill_fraction = scm_to_double (s_fraction);
-  if (c_graph->local_fill_fraction > 1.0)
+  if (!(c_graph->local_fill_fraction <= 1.0)) /* also rejects NaN */
     scm_out_of_range ("fill-fraction!", s_fraction);
   c_graph->fill_fraction = c_graph->local_fill_fraction;
   c_graph->new_fill_fraction = true;
@@ -1011,20 +1026,27 @@ gupl_title_font_name_x (SCM s_graph, SCM s_name)
   return SCM_UNSPECIFIED;
 }
 
+/* Make room to retire the graph's symbol font name.  Call this before
+   allocating the new name: it can throw, which would leak a name not yet
+   owned by the graph.  */
+static void
+reserve_retired_font_name (graph_t *c_graph)
+{
+  c_graph->retired_font_names
+      = xrealloc (c_graph->retired_font_names,
+                  (c_graph->n_retired_font_names + 1) * sizeof (char *));
+}
+
 /* Make NAME (malloc'd) the graph's symbol font name, for data read from
    now on.  Points already read may use the old name, so it is kept until
-   they are freed rather than freed now.  */
+   they are freed rather than freed now.  Room to keep it must have been
+   made with reserve_retired_font_name; this function doesn't throw.  */
 static void
 set_symbol_font_name (graph_t *c_graph, char *name)
 {
   if (c_graph->owns_symbol_font_name && c_graph->symbol_font_name)
-    {
-      c_graph->retired_font_names
-          = xrealloc (c_graph->retired_font_names,
-                      (c_graph->n_retired_font_names + 1) * sizeof (char *));
-      c_graph->retired_font_names[c_graph->n_retired_font_names++]
-          = (char *)c_graph->symbol_font_name;
-    }
+    c_graph->retired_font_names[c_graph->n_retired_font_names++]
+        = (char *)c_graph->symbol_font_name;
   c_graph->symbol_font_name = name;
   c_graph->owns_symbol_font_name = true;
   c_graph->new_symbol_font_name = true;
@@ -1037,6 +1059,7 @@ gupl_symbol_font_name_x (SCM s_graph, SCM s_name)
   SCM_ASSERT (_scm_is_graph (s_graph), s_graph, SCM_ARG1, "symbol-font-name!");
   SCM_ASSERT (scm_is_string (s_name), s_name, SCM_ARG2, "symbol-font-name!");
   c_graph = _scm_to_graph (s_graph);
+  reserve_retired_font_name (c_graph);
   set_symbol_font_name (c_graph, scm_to_locale_string (s_name));
   return SCM_UNSPECIFIED;
 }
@@ -1065,12 +1088,25 @@ gupl_dataset_style_x (SCM s_graph, SCM s_symbol, SCM s_symbol_size,
   SCM_ASSERT (scm_is_bool (s_use_color), s_use_color, SCM_ARG7, who);
   c_graph = _scm_to_graph (s_graph);
 
-  c_graph->symbol_index = scm_to_int_arg (s_symbol);
+  /* Check every value before changing anything.  */
+  int symbol = scm_to_int_arg (s_symbol);
+  double symbol_size = scm_to_double (s_symbol_size);
+  double line_width = scm_to_double (s_line_width);
+  double fill_fraction = scm_to_double (s_fill_fraction);
+  if (symbol < 0 || symbol > 255)
+    scm_out_of_range (who, s_symbol);
+  if (!(fill_fraction <= 1.0)) /* also rejects NaN */
+    scm_out_of_range (who, s_fill_fraction);
+
+  c_graph->symbol_index = symbol;
   c_graph->new_symbol = true;
-  c_graph->symbol_size = scm_to_double (s_symbol_size);
+  c_graph->symbol_size = symbol_size;
   c_graph->new_symbol_size = true;
   {
-    char *name = scm_to_locale_string (s_font_name);
+    char *name;
+
+    reserve_retired_font_name (c_graph);
+    name = scm_to_locale_string (s_font_name);
 
     if (c_graph->symbol_font_name
         && strcmp (name, c_graph->symbol_font_name) == 0)
@@ -1078,9 +1114,9 @@ gupl_dataset_style_x (SCM s_graph, SCM s_symbol, SCM s_symbol_size,
     else
       set_symbol_font_name (c_graph, name);
   }
-  c_graph->plot_line_width = scm_to_double (s_line_width);
+  c_graph->plot_line_width = line_width;
   c_graph->new_plot_line_width = true;
-  c_graph->fill_fraction = scm_to_double (s_fill_fraction);
+  c_graph->fill_fraction = fill_fraction;
   c_graph->new_fill_fraction = true;
   c_graph->use_color = scm_is_true (s_use_color);
   c_graph->new_use_color = true;
@@ -1278,8 +1314,11 @@ gupl_pen_colors_x (SCM s_graph, SCM s_colors)
   SCM_ASSERT (scm_is_string (s_colors), s_colors, SCM_ARG2, "pen-colors!");
   c_graph = _scm_to_graph (s_graph);
   c_colors = scm_to_locale_string (s_colors);
+  /* parsing allocates, which can throw */
+  scm_dynwind_begin (0);
+  scm_dynwind_free (c_colors);
   parsed = parse_pen_string (c_colors, c_graph->pen_colors);
-  free (c_colors);
+  scm_dynwind_end ();
   return scm_from_bool (parsed);
 }
 
@@ -1397,29 +1436,36 @@ SCM
 gupl_symbol_x (SCM s_graph, SCM s_index, SCM s_size)
 {
   graph_t *c_graph;
+  int c_index = 1;
+  double c_size = 0.0;
+
+  /* Check every argument before changing the graph.  */
   SCM_ASSERT (_scm_is_graph (s_graph), s_graph, SCM_ARG1, "symbol!");
+  if (!SCM_UNBNDP (s_index))
+    {
+      SCM_ASSERT (scm_is_integer (s_index), s_index, SCM_ARG2, "symbol!");
+      c_index = scm_to_int_arg (s_index);
+      if (c_index < 0 || c_index > 255)
+        scm_out_of_range ("symbol!", s_index);
+    }
+  if (!SCM_UNBNDP (s_index) && !SCM_UNBNDP (s_size))
+    {
+      SCM_ASSERT (scm_is_real (s_size), s_size, SCM_ARG3, "symbol!");
+      c_size = scm_to_double (s_size);
+      if (!(c_size > 0.0)) /* also rejects NaN */
+        scm_out_of_range ("symbol!", s_size);
+    }
+
   c_graph = _scm_to_graph (s_graph);
   c_graph->new_symbol = true;
-  c_graph->symbol_index = 1;
-
-  if (SCM_UNBNDP (s_index))
-    return SCM_UNSPECIFIED;
-
-  SCM_ASSERT (scm_is_integer (s_index), s_index, SCM_ARG2, "symbol!");
-  c_graph->local_symbol_index = scm_to_int_arg (s_index);
-  if (c_graph->local_symbol_index < 0 || c_graph->local_symbol_index > 255)
-    scm_out_of_range ("symbol!", s_index);
-  c_graph->symbol_index = c_graph->local_symbol_index;
-
-  if (SCM_UNBNDP (s_size))
-    return SCM_UNSPECIFIED;
-
-  c_graph->local_symbol_size = scm_to_double (s_size);
-  if (c_graph->local_symbol_size <= 0.0)
-    scm_out_of_range ("symbol!", s_size);
-
-  c_graph->symbol_size = c_graph->local_symbol_size;
-  c_graph->new_symbol_size = true;
+  c_graph->local_symbol_index = c_index;
+  c_graph->symbol_index = c_index;
+  if (!SCM_UNBNDP (s_index) && !SCM_UNBNDP (s_size))
+    {
+      c_graph->local_symbol_size = c_size;
+      c_graph->symbol_size = c_size;
+      c_graph->new_symbol_size = true;
+    }
   return SCM_UNSPECIFIED;
 }
 
@@ -1578,7 +1624,13 @@ reset_vec_reader (VecReader *reader)
 
   /* bump linemode if appropriate */
   if (reader->auto_bump)
-    reader->linemode += ((reader->linemode > 0) ? 1 : -1);
+    {
+      /* away from zero, stopping at the ends of the int range */
+      if (reader->linemode > 0 && reader->linemode < INT_MAX)
+        reader->linemode++;
+      else if (reader->linemode <= 0 && reader->linemode > INT_MIN)
+        reader->linemode--;
+    }
 
   /* reset abscissa if auto-abscissa is in effect */
   if (reader->auto_abscissa)
@@ -1588,7 +1640,8 @@ reset_vec_reader (VecReader *reader)
 }
 
 void
-read_vector (VecReader *reader, Point **p_addr, int *length, int *no_of_points)
+read_vector (VecReader *reader, Point **p_addr, size_t *length,
+             size_t *no_of_points)
 {
   dataset_status_t status;
 
@@ -1617,8 +1670,8 @@ read_vector (VecReader *reader, Point **p_addr, int *length, int *no_of_points)
 }
 
 static dataset_status_t
-read_vector_dataset (VecReader *reader, Point **p_addr, int *length,
-                     int *no_of_points)
+read_vector_dataset (VecReader *reader, Point **p_addr, size_t *length,
+                     size_t *no_of_points)
 {
   Point *p = *p_addr;
   dataset_status_t status;
@@ -1630,10 +1683,8 @@ read_vector_dataset (VecReader *reader, Point **p_addr, int *length,
        */
       if (*no_of_points >= *length)
         {
-          int old_length, new_length;
+          size_t new_length = new_point_array_length (*length);
 
-          old_length = *length;
-          new_length = NEW_POINT_ARRAY_LENGTH (old_length);
           p = (Point *)xrealloc (p, new_length * sizeof (Point));
           /* publish the new buffer immediately: reading a point can throw
              a Scheme error, which would otherwise leave *p_addr dangling */
@@ -1907,7 +1958,7 @@ gupl_xy_data_x (SCM s_graph, SCM s_xvec, SCM s_yvec, SCM s_xerr, SCM s_yerr)
       free (c_graph->reader);
       c_graph->reader = NULL;
       c_graph->no_of_points = 0;
-      c_graph->p = scm_malloc (c_graph->points_length * sizeof (Point));
+      c_graph->p = xmalloc (c_graph->points_length * sizeof (Point));
 
       c_graph->reader = new_vec_reader (
           s_xvec, s_yvec, s_xerr, s_yerr,
@@ -1978,25 +2029,31 @@ dup_fd_to_unbuffered_file (int fd)
   return fp;
 }
 
-/* Open an unbuffered stdio stream on a duplicate of PORT's file
-   descriptor, for the plotter, after writing out anything buffered in
-   PORT (the plotter bypasses the port's buffer).  */
-static FILE *
-port_to_plotter_file (SCM port, const char *who, FILE *to_close)
+/* Open unbuffered stdio streams, *C_OUTP and *C_ERRP, on duplicates of
+   the file descriptors of OUTP and ERRP, for the plotter, after writing
+   out anything buffered in the ports (the plotter bypasses their
+   buffers).  Everything that can throw is done before any descriptor is
+   duplicated, so that a Scheme error can't leak one.  */
+static void
+ports_to_plotter_files (SCM outp, SCM errp, const char *who, FILE **c_outp,
+                        FILE **c_errp)
 {
-  int fd;
-  FILE *fp;
+  int out_fd, err_fd;
 
-  scm_force_output (port);
-  fd = scm_to_int (scm_fileno (port));
-  fp = dup_fd_to_unbuffered_file (fd);
-  if (fp == NULL)
+  scm_force_output (outp);
+  scm_force_output (errp);
+  out_fd = scm_to_int (scm_fileno (outp));
+  err_fd = scm_to_int (scm_fileno (errp));
+
+  *c_outp = dup_fd_to_unbuffered_file (out_fd);
+  if (*c_outp == NULL)
+    scm_misc_error (who, "failed to duplicate port ~S", scm_list_1 (outp));
+  *c_errp = dup_fd_to_unbuffered_file (err_fd);
+  if (*c_errp == NULL)
     {
-      if (to_close)
-        fclose (to_close);
-      scm_misc_error (who, "failed to duplicate port ~S", scm_list_1 (port));
+      fclose (*c_outp);
+      scm_misc_error (who, "failed to duplicate port ~S", scm_list_1 (errp));
     }
-  return fp;
 }
 
 /* Draw the graph C_GRAPH on *MG, the page.  If *MG is NULL, first create
@@ -2171,11 +2228,29 @@ close_page (Multigrapher *mg, FILE *c_outp, FILE *c_errp)
   fclose (c_errp);
 }
 
+/* A page being drawn, closed with close_page on leaving the dynwind
+   context that drawing happens in, even by a Scheme error (such as
+   running out of memory), so that the streams and Plotter aren't
+   leaked.  */
+typedef struct
+{
+  Multigrapher *mg;
+  FILE *outp;
+  FILE *errp;
+} page_t;
+
+static void
+close_page_unwind (void *data)
+{
+  page_t *page = data;
+
+  close_page (page->mg, page->outp, page->errp);
+}
+
 SCM
 gupl_generate (SCM s_graph, SCM outp, SCM errp)
 {
-  Multigrapher *mg = NULL;
-  FILE *c_outp, *c_errp;
+  page_t page = { NULL, NULL, NULL };
   char error[256];
   bool ok;
 
@@ -2185,12 +2260,13 @@ gupl_generate (SCM s_graph, SCM outp, SCM errp)
   SCM_ASSERT (scm_is_true (scm_output_port_p (errp)), errp, SCM_ARG3,
               "generate");
 
-  c_outp = port_to_plotter_file (outp, "generate", NULL);
-  c_errp = port_to_plotter_file (errp, "generate", c_outp);
+  ports_to_plotter_files (outp, errp, "generate", &page.outp, &page.errp);
 
-  ok = draw_graph (_scm_to_graph (s_graph), &mg, c_outp, c_errp, true, error,
-                   sizeof error);
-  close_page (mg, c_outp, c_errp);
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (close_page_unwind, &page, SCM_F_WIND_EXPLICITLY);
+  ok = draw_graph (_scm_to_graph (s_graph), &page.mg, page.outp, page.errp,
+                   true, error, sizeof error);
+  scm_dynwind_end (); /* closes the page */
   if (!ok)
     scm_misc_error ("generate", "~A",
                     scm_list_1 (scm_from_locale_string (error)));
@@ -2204,8 +2280,7 @@ SCM
 gupl_generate_multigraph (SCM s_graphs, SCM outp, SCM errp)
 {
   const char *who = "generate-multigraph";
-  Multigrapher *mg = NULL;
-  FILE *c_outp, *c_errp;
+  page_t page = { NULL, NULL, NULL };
   char error[256];
   bool ok = true;
   SCM rest;
@@ -2216,13 +2291,14 @@ gupl_generate_multigraph (SCM s_graphs, SCM outp, SCM errp)
   SCM_ASSERT (scm_is_true (scm_output_port_p (outp)), outp, SCM_ARG2, who);
   SCM_ASSERT (scm_is_true (scm_output_port_p (errp)), errp, SCM_ARG3, who);
 
-  c_outp = port_to_plotter_file (outp, who, NULL);
-  c_errp = port_to_plotter_file (errp, who, c_outp);
+  ports_to_plotter_files (outp, errp, who, &page.outp, &page.errp);
 
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (close_page_unwind, &page, SCM_F_WIND_EXPLICITLY);
   for (rest = s_graphs; ok && !scm_is_null (rest); rest = scm_cdr (rest))
-    ok = draw_graph (_scm_to_graph (scm_car (rest)), &mg, c_outp, c_errp,
-                     mg == NULL, error, sizeof error);
-  close_page (mg, c_outp, c_errp);
+    ok = draw_graph (_scm_to_graph (scm_car (rest)), &page.mg, page.outp,
+                     page.errp, page.mg == NULL, error, sizeof error);
+  scm_dynwind_end (); /* closes the page */
   if (!ok)
     scm_misc_error (who, "~A", scm_list_1 (scm_from_locale_string (error)));
   return SCM_UNSPECIFIED;
@@ -2331,10 +2407,10 @@ gupl_graph_test (SCM s_graph, SCM s_name)
     {
       /* each stored point as (x y xmin xmax ymin ymax), with #f for the
          limits of a missing error bar */
-      int i;
+      size_t i;
 
       ret = SCM_EOL;
-      for (i = c_graph->no_of_points - 1; i >= 0; i--)
+      for (i = c_graph->no_of_points; i-- > 0;)
         {
           const Point *pt = &c_graph->p[i];
           ret = scm_cons (
@@ -2355,10 +2431,10 @@ gupl_graph_test (SCM s_graph, SCM s_name)
     {
       /* each stored point's style, as (linemode symbol symbol-size
          line-width fill-fraction use-color symbol-font-name) */
-      int i;
+      size_t i;
 
       ret = SCM_EOL;
-      for (i = c_graph->no_of_points - 1; i >= 0; i--)
+      for (i = c_graph->no_of_points; i-- > 0;)
         {
           const Point *pt = &c_graph->p[i];
           ret = scm_cons (
@@ -2380,7 +2456,7 @@ gupl_graph_test (SCM s_graph, SCM s_name)
                ? scm_from_locale_string (c_graph->warnings.text)
                : SCM_BOOL_F);
   else if (!strcmp (c_name, "no_of_points"))
-    ret = scm_from_int (c_graph->no_of_points);
+    ret = scm_from_size_t (c_graph->no_of_points);
   else if (!strcmp (c_name, "first_file_of_graph"))
     ret = scm_from_bool (c_graph->first_file_of_graph);
   else if (!strcmp (c_name, "first_graph_of_multigraph"))
@@ -2423,21 +2499,21 @@ gupl_graph_test (SCM s_graph, SCM s_name)
   else if (!strcmp (c_name, "output_format"))
     {
       if (c_graph->output_format)
-        ret = scm_from_latin1_string (c_graph->output_format);
+        ret = scm_from_locale_string (c_graph->output_format);
       else
         ret = SCM_BOOL_F;
     }
   else if (!strcmp (c_name, "bg_color"))
     {
       if (c_graph->bg_color)
-        ret = scm_from_latin1_string (c_graph->bg_color);
+        ret = scm_from_locale_string (c_graph->bg_color);
       else
         ret = SCM_BOOL_F;
     }
   else if (!strcmp (c_name, "bitmap_size"))
     {
       if (c_graph->bitmap_size)
-        ret = scm_from_latin1_string (c_graph->bitmap_size);
+        ret = scm_from_locale_string (c_graph->bitmap_size);
       else
         ret = SCM_BOOL_F;
     }
@@ -2459,7 +2535,7 @@ gupl_graph_test (SCM s_graph, SCM s_name)
   else if (!strcmp (c_name, "rotation_angle"))
     {
       if (c_graph->rotation_angle)
-        ret = scm_from_latin1_string (c_graph->rotation_angle);
+        ret = scm_from_locale_string (c_graph->rotation_angle);
       else
         ret = SCM_BOOL_F;
     }
@@ -2525,7 +2601,7 @@ gupl_graph_test (SCM s_graph, SCM s_name)
   else if (!strcmp (c_name, "font_name"))
     {
       if (c_graph->font_name)
-        ret = scm_from_latin1_string (c_graph->font_name);
+        ret = scm_from_locale_string (c_graph->font_name);
       else
         ret = SCM_BOOL_F;
     }
@@ -2572,8 +2648,8 @@ gupl_graph_test (SCM s_graph, SCM s_name)
 
   /* for storage of data points (if we're not acting as a filter) */
   Point *p;		   /* points array */
-  int points_length;	   /* length of the points array, in points */
-  int no_of_points;	   /* number of points stored in it */
+  size_t points_length;	   /* length of the points array, in points */
+  size_t no_of_points;	   /* number of points stored in it */
 
   /* support for multigraphing */
   double reposition_trans_x, reposition_trans_y;
@@ -2595,6 +2671,17 @@ gupl_graph_test (SCM s_graph, SCM s_name)
   return ret;
 }
 
+/* Free the color names in PARSED, an array of NO_OF_LINEMODES.  */
+static void
+free_parsed_pen_colors (void *parsed)
+{
+  char **names = parsed;
+  int i;
+
+  for (i = 0; i < NO_OF_LINEMODES; i++)
+    free (names[i]);
+}
+
 static bool
 parse_pen_string (const char *pen_s, char *pen_colors[NO_OF_LINEMODES])
 {
@@ -2603,6 +2690,10 @@ parse_pen_string (const char *pen_s, char *pen_colors[NO_OF_LINEMODES])
   const char *charp;
   char name[MAX_COLOR_NAME_LEN];
   int i;
+
+  /* xstrdup can throw: free the names copied so far if it does */
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (free_parsed_pen_colors, parsed, 0);
 
   charp = pen_s;
   while (*charp)
@@ -2666,6 +2757,7 @@ parse_pen_string (const char *pen_s, char *pen_colors[NO_OF_LINEMODES])
       parsed[pen_num - 1] = xstrdup (name);
     }
 
+  scm_dynwind_end ();
   /* replace the pens' color names by the user-specified ones */
   for (i = 0; i < NO_OF_LINEMODES; i++)
     if (parsed[i])
@@ -2676,8 +2768,8 @@ parse_pen_string (const char *pen_s, char *pen_colors[NO_OF_LINEMODES])
   return true;
 
 fail:
-  for (i = 0; i < NO_OF_LINEMODES; i++)
-    free (parsed[i]);
+  scm_dynwind_end ();
+  free_parsed_pen_colors (parsed);
   return false;
 }
 
@@ -2762,5 +2854,7 @@ gupl_graph_init (void)
                           gupl_generate_multigraph);
       scm_c_define_gsubr ("reposition!", 4, 0, 0, gupl_reposition_x);
       scm_c_define_gsubr ("%graph-test", 2, 0, 0, gupl_graph_test);
+
+      first = 0;
     }
 }

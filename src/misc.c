@@ -72,7 +72,7 @@ void
 array_bounds (const array_bounds_init *init)
 {
   const Point *p;
-  int length;
+  size_t length;
   bool transpose_axes;
   int clip_mode;
   double *min_x;
@@ -91,7 +91,7 @@ array_bounds (const array_bounds_init *init)
   double local_max_x = 0.0, local_max_y = 0.0;
   double xx, yy, oldxx, oldyy;
   bool point_seen = false;
-  int i;
+  size_t i;
 
   if (init == NULL)
     return;

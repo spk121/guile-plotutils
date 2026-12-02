@@ -1,4 +1,5 @@
 (use-modules (plotutils graph)
+             (ice-9 ftw)
              (ice-9 rdelim)
              (srfi srfi-1)
              (srfi srfi-64))
@@ -523,5 +524,133 @@ what was written to its error port."
         #f)
       (lambda (key subr message args . rest)
         (string-contains (apply format #f message args) "spacing")))))
+
+;; Regression: a tick spacing far larger than the axis range overflowed
+;; a fixed-size buffer when the tick label was printed.
+(test-assert "a huge tick spacing doesn't overflow the tick label buffer"
+  (string-contains (svg-of (lambda (port)
+                             (graph '(1 2 3) '(1 2 3) #:x-limits '(0 10 1e300)
+                                    #:output-format "svg" #:outp port)))
+                   "<svg"))
+
+;; Number of this process's file descriptors open on the file NAME, or #f
+;; where that can't be determined.
+(define (fds-open-on name)
+  (and (file-exists? "/proc/self/fd")
+       (let ((target (canonicalize-path name)))
+         (length
+          (filter (lambda (fd)
+                    (equal? target
+                            (false-if-exception
+                             (readlink (string-append "/proc/self/fd/" fd)))))
+                  (scandir "/proc/self/fd"))))))
+
+;; Regression: when the error port had no file descriptor, generate threw
+;; after duplicating the output port's descriptor, and leaked it.
+(test-assert "generate with a bad error port doesn't leak a descriptor"
+  (let* ((port (mkstemp! (string-copy "/tmp/gupl-test-XXXXXX")))
+         (name (port-filename port))
+         (gr ((@@ (plotutils graph) new-graph)))
+         (before (fds-open-on name)))
+    (catch #t
+      (lambda ()
+        ((@@ (plotutils graph) generate) gr port (open-output-string)))
+      (lambda _ #f))
+    (catch #t
+      (lambda ()
+        ((@@ (plotutils graph) generate-multigraph)
+         (list gr) port (open-output-string)))
+      (lambda _ #f))
+    (let ((after (fds-open-on name)))
+      (close-port port)
+      (delete-file name)
+      (equal? before after))))
+
+;; Regression: auto-bumping the linemode, or mapping a negative one to a
+;; color, overflowed an int at the ends of its range.
+(test-equal "auto-bump stops at the most negative linemode"
+  (list (+ (- (expt 2 31)) 1) (- (expt 2 31)) (- (expt 2 31)))
+  (map car (graph '(1 #f 2 #f 3) '(1 #f 2 #f 3)
+                  #:line-mode (+ (- (expt 2 31)) 1)
+                  #:test "point-styles")))
+(test-equal "auto-bump stops at the largest linemode"
+  (list (- (expt 2 31) 2) (- (expt 2 31) 1) (- (expt 2 31) 1))
+  (map car (graph '(1 #f 2 #f 3) '(1 #f 2 #f 3)
+                  #:line-mode (- (expt 2 31) 2)
+                  #:test "point-styles")))
+(test-assert "the most negative linemode can be drawn in color"
+  (string-contains (svg-of (lambda (port)
+                             (graph '(1 2 3) '(1 2 3) #:toggle-use-color #t
+                                    #:line-mode (- (expt 2 31)) #:symbol 1
+                                    #:output-format "svg" #:outp port)))
+                   "<svg"))
+
+;; Regression: initializing the extension a second time made a new graph
+;; type, so graphs made before it were no longer graphs.
+(test-assert "graphs survive loading the extension again"
+  (let ((gr ((@@ (plotutils graph) new-graph))))
+    (load-extension "libguile-plotutils" "gupl_graph_init")
+    ((@@ (plotutils graph) graph?) gr)))
+
+;; Regression: a NaN fill fraction was accepted, and converted to an int
+;; when drawn.  %dataset-style! checked neither it nor the symbol number.
+(test-equal "fill-fraction! rejects NaN"
+  'out-of-range
+  (catch #t
+    (lambda ()
+      ((@@ (plotutils graph) fill-fraction!)
+       ((@@ (plotutils graph) new-graph)) +nan.0)
+      'no-error)
+    (lambda (key . args) key)))
+(test-equal "%dataset-style! rejects a NaN fill fraction"
+  'out-of-range
+  (catch #t
+    (lambda ()
+      ((@@ (plotutils graph) %dataset-style!)
+       ((@@ (plotutils graph) new-graph)) 1 0.03 "ZapfDingbats" -1 +nan.0 #f)
+      'no-error)
+    (lambda (key . args) key)))
+(test-equal "%dataset-style! rejects a symbol number above 255"
+  'out-of-range
+  (catch #t
+    (lambda ()
+      ((@@ (plotutils graph) %dataset-style!)
+       ((@@ (plotutils graph) new-graph)) 256 0.03 "ZapfDingbats" -1 -1 #f)
+      'no-error)
+    (lambda (key . args) key)))
+
+;; The points array's counts are now size_t, and its growth is checked
+;; for overflow.  An overflow needs billions of points, too many to test,
+;; but growing the array past its first sizes must still keep every point.
+(test-equal "the points array grows to hold every point"
+  5000
+  (graph (iota 5000) (iota 5000) #:test "no_of_points"))
+
+;; Regression: symbol! changed the graph's symbol before checking its
+;; arguments, so a rejected call still left the graph changed.
+(test-equal "a rejected symbol! leaves the graph's symbol alone"
+  '(out-of-range out-of-range 0 0.03)
+  (let ((gr ((@@ (plotutils graph) new-graph)))
+        (symbol! (@@ (plotutils graph) symbol!))
+        (key-of (lambda (thunk)
+                  (catch #t (lambda () (thunk) 'no-error)
+                    (lambda (key . args) key)))))
+    (list (key-of (lambda () (symbol! gr 300)))
+          (key-of (lambda () (symbol! gr 2 -1)))
+          ((@@ (plotutils graph) %graph-test) gr "symbol_index")
+          ((@@ (plotutils graph) %graph-test) gr "symbol_size"))))
+
+;; Regression: %graph-test read back strings stored in the locale's
+;; encoding as Latin-1, garbling non-ASCII text.  Needs a UTF-8 locale.
+(let ((saved (setlocale LC_ALL)))
+  (if (false-if-exception (setlocale LC_ALL "C.UTF-8"))
+      (begin
+        (test-equal "%graph-test returns non-ASCII strings intact"
+          "Café"
+          (graph '(1 2) '(1 2) #:font-name "Café" #:test "font_name"))
+        (setlocale LC_ALL saved))
+      (begin
+        (test-skip 1)
+        (test-assert "%graph-test returns non-ASCII strings intact" #t))))
 
 (test-end "graph.scm")

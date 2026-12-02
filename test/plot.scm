@@ -243,4 +243,29 @@
           (delete-file name)
           (zero? size))))))
 
+;; Regression: %format-havecap made its Plotter before converting the
+;; capability name, so a name that can't be converted (here, one with a
+;; NUL) threw and leaked the Plotter.  It now converts first; the leak
+;; itself can't be seen from Scheme, but the error must still be raised.
+;; Guile rejects the NUL only in some locales (not in UTF-8 ones), so
+;; convert in the C locale, which every system has.
+(test-equal "%format-havecap rejects a capability name it can't convert"
+  'misc-error
+  (let ((saved (setlocale LC_ALL)))
+    (dynamic-wind
+      (lambda () (setlocale LC_ALL "C"))
+      (lambda ()
+        (catch #t
+          (lambda ()
+            ((@@ (plotutils plot) %format-havecap) "svg" "a\x00b")
+            'no-error)
+          (lambda (key . args) key)))
+      (lambda () (setlocale LC_ALL saved)))))
+(test-equal "%format-havecap still reports an unknown output format"
+  'misc-error
+  (catch #t
+    (lambda () ((@@ (plotutils plot) %format-havecap) "no-such-format" "X")
+            'no-error)
+    (lambda (key . args) key)))
+
 (test-end "plot.scm")

@@ -10,6 +10,7 @@
 #include <libguile.h>
 
 #include "guile_plot.h"
+#include "libcommon.h"
 #include "plot.h"
 
 #define PORT_ERR (-1)
@@ -183,6 +184,9 @@ gupl_newplparams (void)
 {
   plPlotterParams *c_plparams;
   c_plparams = pl_newplparams ();
+  if (c_plparams == NULL) /* checked here: the assert may be compiled out */
+    scm_error (scm_from_latin1_symbol ("out-of-memory"), "newplparams",
+               "Out of memory", SCM_EOL, SCM_BOOL_F);
   return _scm_from_plparams (c_plparams);
 }
 
@@ -362,6 +366,12 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
   int c_outp_fileno_orig = scm_to_int (scm_fileno (outp));
   int c_errp_fileno_orig = scm_to_int (scm_fileno (errp));
   c_type = scm_to_locale_string (type);
+  /* Allocate the smob data now too: allocating it once the Plotter
+     exists would leak the Plotter and its streams if it threw.  */
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (free, c_type, 0); /* only if it throws */
+  data = xmalloc (sizeof (gupl_plotter_t));
+  scm_dynwind_end ();
 
   int c_outp_fileno = dup (c_outp_fileno_orig);
   FILE *c_outp;
@@ -369,6 +379,7 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
   if (c_outp_fileno < 0)
     {
       free (c_type);
+      free (data);
       scm_misc_error ("newpl", "failed to duplicate output port", SCM_EOL);
     }
 
@@ -377,6 +388,7 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
     {
       close (c_outp_fileno);
       free (c_type);
+      free (data);
       scm_misc_error ("newpl", "failed to open duplicated output port",
                       SCM_EOL);
     }
@@ -389,6 +401,7 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
     {
       fclose (c_outp);
       free (c_type);
+      free (data);
       scm_misc_error ("newpl", "failed to duplicate error port", SCM_EOL);
     }
 
@@ -398,6 +411,7 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
       close (c_errp_fileno);
       fclose (c_outp);
       free (c_type);
+      free (data);
       scm_misc_error ("newpl", "failed to open duplicated error port",
                       SCM_EOL);
     }
@@ -423,10 +437,10 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
         fclose (c_outp);
       if (errp_opened)
         fclose (c_errp);
+      free (data);
       return SCM_BOOL_F;
     }
 
-  data = scm_malloc (sizeof (gupl_plotter_t));
   data->plotter = ret;
   data->outp = c_outp;
   data->errp = c_errp;
@@ -449,17 +463,32 @@ gupl_format_havecap (SCM s_type, SCM s_cap)
 
   SCM_ASSERT (scm_is_string (s_type), s_type, SCM_ARG1, "%format-havecap");
   SCM_ASSERT (scm_is_string (s_cap), s_cap, SCM_ARG2, "%format-havecap");
+  /* Convert both strings first: conversion can throw, which would leak
+     a Plotter made before it.  */
   c_type = scm_to_locale_string (s_type);
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (free, c_type, 0); /* only if it throws */
+  c_cap = scm_to_locale_string (s_cap);
+  scm_dynwind_end ();
   /* A Plotter just for asking: with no output or error stream, it
      writes nothing, even when deleted.  */
   params = pl_newplparams ();
+  if (params == NULL)
+    {
+      free (c_type);
+      free (c_cap);
+      scm_error (scm_from_latin1_symbol ("out-of-memory"), "%format-havecap",
+                 "Out of memory", SCM_EOL, SCM_BOOL_F);
+    }
   plotter = pl_newpl_r (c_type, NULL, NULL, NULL, params);
   pl_deleteplparams (params);
   free (c_type);
   if (plotter == NULL)
-    scm_misc_error ("list-fonts", "unknown output format: ~S",
-                    scm_list_1 (s_type));
-  c_cap = scm_to_locale_string (s_cap);
+    {
+      free (c_cap);
+      scm_misc_error ("list-fonts", "unknown output format: ~S",
+                      scm_list_1 (s_type));
+    }
   ret = pl_havecap_r (plotter, c_cap);
   free (c_cap);
   pl_deletepl_r (plotter);
@@ -571,7 +600,7 @@ gupl_linedash_x (SCM s_plotter, SCM s_dashes, SCM s_offset)
   c_plotter = _scm_to_plotter (s_plotter);
   if (all_int)
     {
-      int *dashes = scm_malloc ((n > 0 ? n : 1) * sizeof (int));
+      int *dashes = xmalloc ((n > 0 ? n : 1) * sizeof (int));
       for (i = 0, rest = s_dashes; i < n; i++, rest = scm_cdr (rest))
         dashes[i] = scm_to_int (scm_car (rest));
       c_ret = pl_linedash_r (c_plotter, (int)n, dashes,
@@ -580,7 +609,7 @@ gupl_linedash_x (SCM s_plotter, SCM s_dashes, SCM s_offset)
     }
   else
     {
-      double *dashes = scm_malloc ((n > 0 ? n : 1) * sizeof (double));
+      double *dashes = xmalloc ((n > 0 ? n : 1) * sizeof (double));
       for (i = 0, rest = s_dashes; i < n; i++, rest = scm_cdr (rest))
         dashes[i] = scm_to_double (scm_car (rest));
       c_ret = pl_flinedash_r (c_plotter, (int)n, dashes,
