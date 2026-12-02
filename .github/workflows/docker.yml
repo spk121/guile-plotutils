@@ -96,14 +96,16 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       # An unforgeable statement of which workflow, commit and repository
-      # built the image, stored with it in the registry.  Check it with
+      # built the image, kept in GitHub's attestation store (the
+      # repository's Attestations page).  Check it with
       #   gh attestation verify oci://ghcr.io/OWNER/REPO:TAG --owner OWNER
+      # It isn't also pushed to the registry: ghcr.io would store it as a
+      # second package version, tagged sha256-<digest of the image>.
       - name: Attest build provenance
         uses: actions/attest@v4
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
-          push-to-registry: true
 
       # Remove the local copies, so this test pulls the pushed image from
       # the registry, as someone trying guile-plotutils would.
