@@ -1,4 +1,5 @@
 (use-modules (plotutils graph)
+             (ice-9 ftw)
              (ice-9 rdelim)
              (srfi srfi-1)
              (srfi srfi-64))
@@ -531,5 +532,38 @@ what was written to its error port."
                              (graph '(1 2 3) '(1 2 3) #:x-limits '(0 10 1e300)
                                     #:output-format "svg" #:outp port)))
                    "<svg"))
+
+;; Number of this process's file descriptors open on the file NAME, or #f
+;; where that can't be determined.
+(define (fds-open-on name)
+  (and (file-exists? "/proc/self/fd")
+       (let ((target (canonicalize-path name)))
+         (length
+          (filter (lambda (fd)
+                    (equal? target
+                            (false-if-exception
+                             (readlink (string-append "/proc/self/fd/" fd)))))
+                  (scandir "/proc/self/fd"))))))
+
+;; Regression: when the error port had no file descriptor, generate threw
+;; after duplicating the output port's descriptor, and leaked it.
+(test-assert "generate with a bad error port doesn't leak a descriptor"
+  (let* ((port (mkstemp! (string-copy "/tmp/gupl-test-XXXXXX")))
+         (name (port-filename port))
+         (gr ((@@ (plotutils graph) new-graph)))
+         (before (fds-open-on name)))
+    (catch #t
+      (lambda ()
+        ((@@ (plotutils graph) generate) gr port (open-output-string)))
+      (lambda _ #f))
+    (catch #t
+      (lambda ()
+        ((@@ (plotutils graph) generate-multigraph)
+         (list gr) port (open-output-string)))
+      (lambda _ #f))
+    (let ((after (fds-open-on name)))
+      (close-port port)
+      (delete-file name)
+      (equal? before after))))
 
 (test-end "graph.scm")

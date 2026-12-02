@@ -1978,25 +1978,31 @@ dup_fd_to_unbuffered_file (int fd)
   return fp;
 }
 
-/* Open an unbuffered stdio stream on a duplicate of PORT's file
-   descriptor, for the plotter, after writing out anything buffered in
-   PORT (the plotter bypasses the port's buffer).  */
-static FILE *
-port_to_plotter_file (SCM port, const char *who, FILE *to_close)
+/* Open unbuffered stdio streams, *C_OUTP and *C_ERRP, on duplicates of
+   the file descriptors of OUTP and ERRP, for the plotter, after writing
+   out anything buffered in the ports (the plotter bypasses their
+   buffers).  Everything that can throw is done before any descriptor is
+   duplicated, so that a Scheme error can't leak one.  */
+static void
+ports_to_plotter_files (SCM outp, SCM errp, const char *who, FILE **c_outp,
+                        FILE **c_errp)
 {
-  int fd;
-  FILE *fp;
+  int out_fd, err_fd;
 
-  scm_force_output (port);
-  fd = scm_to_int (scm_fileno (port));
-  fp = dup_fd_to_unbuffered_file (fd);
-  if (fp == NULL)
+  scm_force_output (outp);
+  scm_force_output (errp);
+  out_fd = scm_to_int (scm_fileno (outp));
+  err_fd = scm_to_int (scm_fileno (errp));
+
+  *c_outp = dup_fd_to_unbuffered_file (out_fd);
+  if (*c_outp == NULL)
+    scm_misc_error (who, "failed to duplicate port ~S", scm_list_1 (outp));
+  *c_errp = dup_fd_to_unbuffered_file (err_fd);
+  if (*c_errp == NULL)
     {
-      if (to_close)
-        fclose (to_close);
-      scm_misc_error (who, "failed to duplicate port ~S", scm_list_1 (port));
+      fclose (*c_outp);
+      scm_misc_error (who, "failed to duplicate port ~S", scm_list_1 (errp));
     }
-  return fp;
 }
 
 /* Draw the graph C_GRAPH on *MG, the page.  If *MG is NULL, first create
@@ -2185,8 +2191,7 @@ gupl_generate (SCM s_graph, SCM outp, SCM errp)
   SCM_ASSERT (scm_is_true (scm_output_port_p (errp)), errp, SCM_ARG3,
               "generate");
 
-  c_outp = port_to_plotter_file (outp, "generate", NULL);
-  c_errp = port_to_plotter_file (errp, "generate", c_outp);
+  ports_to_plotter_files (outp, errp, "generate", &c_outp, &c_errp);
 
   ok = draw_graph (_scm_to_graph (s_graph), &mg, c_outp, c_errp, true, error,
                    sizeof error);
@@ -2216,8 +2221,7 @@ gupl_generate_multigraph (SCM s_graphs, SCM outp, SCM errp)
   SCM_ASSERT (scm_is_true (scm_output_port_p (outp)), outp, SCM_ARG2, who);
   SCM_ASSERT (scm_is_true (scm_output_port_p (errp)), errp, SCM_ARG3, who);
 
-  c_outp = port_to_plotter_file (outp, who, NULL);
-  c_errp = port_to_plotter_file (errp, who, c_outp);
+  ports_to_plotter_files (outp, errp, who, &c_outp, &c_errp);
 
   for (rest = s_graphs; ok && !scm_is_null (rest); rest = scm_cdr (rest))
     ok = draw_graph (_scm_to_graph (scm_car (rest)), &mg, c_outp, c_errp,
