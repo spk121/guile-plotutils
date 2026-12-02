@@ -24,6 +24,12 @@ permissions:
   attestations: write  # record the build provenance attestation
   id-token: write      # sign the attestation (with a Sigstore certificate)
 
+# Runs for the same tag (say, a tag push and a manual re-run) wait for
+# each other, so one can't overwrite the image another is testing.
+concurrency:
+  group: docker-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   docker:
     runs-on: ubuntu-latest
@@ -65,18 +71,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      # The digest is the registry's, of what was pushed: the attestation
-      # names it, and the last test pulls it.
+      # The digest is the one the registry reported for this run's push:
+      # the attestation names it, and the last test pulls it.
       - name: Push
         id: push
         run: |
-          docker push "$IMAGE:$TAG"
+          set -o pipefail   # so a failed push isn't hidden by tee
+          docker push "$IMAGE:$TAG" | tee push.log
+          digest=$(sed -n "s/^$TAG: digest: \(sha256:[0-9a-f]\{64\}\) .*/\1/p" push.log)
+          if [ -z "$digest" ]; then
+            echo "::error::no digest in the output of docker push"
+            exit 1
+          fi
           if [ "$LATEST" = true ]; then
             docker tag "$IMAGE:$TAG" "$IMAGE:latest"
             docker push "$IMAGE:latest"
           fi
-          digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" \
-                     --format '{{.Manifest.Digest}}')
           echo "Pushed $IMAGE@$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
