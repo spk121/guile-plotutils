@@ -118,6 +118,7 @@
 #include "extern.h"
 #include "libcommon.h"
 #include "plot.h"
+#include <libguile.h>
 
 #define DMIN(a, b) ((a) < (b) ? (a) : (b))
 #define DMAX(a, b) ((a) > (b) ? (a) : (b))
@@ -1264,17 +1265,26 @@ set_graph_parameters (const set_graph_parameters_init *init)
   multigrapher->no_rotate_y_label = no_rotate_y_label;
   multigrapher->blankout_fraction = blankout_fraction;
 
-  /* replace any strings left over from a previous graph */
-  free ((char *)multigrapher->title);
-  free ((char *)multigrapher->title_font_name);
-  if (title != NULL)
-    multigrapher->title = xstrdup (title);
-  else
-    multigrapher->title = NULL;
-  if (title_font_name != NULL)
-    multigrapher->title_font_name = xstrdup (title_font_name);
-  else
-    multigrapher->title_font_name = NULL;
+  /* Replace any strings left over from a previous graph.  Copy the new
+     ones before freeing the old: xstrdup can throw, and the old pointers
+     must stay valid for delete_multigrapher if it does.  */
+  {
+    char *new_title = NULL, *new_title_font_name = NULL;
+
+    if (title != NULL)
+      new_title = xstrdup (title);
+    if (title_font_name != NULL)
+      {
+        scm_dynwind_begin (0);
+        scm_dynwind_unwind_handler (free, new_title, 0); /* only if it throws */
+        new_title_font_name = xstrdup (title_font_name);
+        scm_dynwind_end ();
+      }
+    free ((char *)multigrapher->title);
+    free ((char *)multigrapher->title_font_name);
+    multigrapher->title = new_title;
+    multigrapher->title_font_name = new_title_font_name;
+  }
   multigrapher->title_font_size = title_font_size;
   multigrapher->tick_size = tick_size;
   multigrapher->subtick_size = RELATIVE_SUBTICK_SIZE * tick_size;
