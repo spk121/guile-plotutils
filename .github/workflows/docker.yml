@@ -50,9 +50,14 @@ jobs:
       # build, in the Dockerfile's build stage.)  The labels are the
       # standard OCI ones; the source label also links the package to this
       # repository on GitHub.
+      #
+      # --provenance=false: otherwise BuildKit adds an attestation manifest,
+      # making the pushed image an image index, and ghcr.io then looks for
+      # the description in the index's annotations, not in these labels.
+      # The build's provenance is attested below instead.
       - name: Build
         run: |
-          docker build --pull -t "$IMAGE:$TAG" \
+          docker build --pull --provenance=false -t "$IMAGE:$TAG" \
             --label "org.opencontainers.image.title=guile-plotutils" \
             --label "org.opencontainers.image.description=Guile 3.0 with guile-plotutils, bindings to GNU libplot" \
             --label "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
