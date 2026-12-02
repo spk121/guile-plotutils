@@ -1303,8 +1303,11 @@ gupl_pen_colors_x (SCM s_graph, SCM s_colors)
   SCM_ASSERT (scm_is_string (s_colors), s_colors, SCM_ARG2, "pen-colors!");
   c_graph = _scm_to_graph (s_graph);
   c_colors = scm_to_locale_string (s_colors);
+  /* parsing allocates, which can throw */
+  scm_dynwind_begin (0);
+  scm_dynwind_free (c_colors);
   parsed = parse_pen_string (c_colors, c_graph->pen_colors);
-  free (c_colors);
+  scm_dynwind_end ();
   return scm_from_bool (parsed);
 }
 
@@ -2657,6 +2660,17 @@ gupl_graph_test (SCM s_graph, SCM s_name)
   return ret;
 }
 
+/* Free the color names in PARSED, an array of NO_OF_LINEMODES.  */
+static void
+free_parsed_pen_colors (void *parsed)
+{
+  char **names = parsed;
+  int i;
+
+  for (i = 0; i < NO_OF_LINEMODES; i++)
+    free (names[i]);
+}
+
 static bool
 parse_pen_string (const char *pen_s, char *pen_colors[NO_OF_LINEMODES])
 {
@@ -2665,6 +2679,10 @@ parse_pen_string (const char *pen_s, char *pen_colors[NO_OF_LINEMODES])
   const char *charp;
   char name[MAX_COLOR_NAME_LEN];
   int i;
+
+  /* xstrdup can throw: free the names copied so far if it does */
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (free_parsed_pen_colors, parsed, 0);
 
   charp = pen_s;
   while (*charp)
@@ -2728,6 +2746,7 @@ parse_pen_string (const char *pen_s, char *pen_colors[NO_OF_LINEMODES])
       parsed[pen_num - 1] = xstrdup (name);
     }
 
+  scm_dynwind_end ();
   /* replace the pens' color names by the user-specified ones */
   for (i = 0; i < NO_OF_LINEMODES; i++)
     if (parsed[i])
@@ -2738,8 +2757,8 @@ parse_pen_string (const char *pen_s, char *pen_colors[NO_OF_LINEMODES])
   return true;
 
 fail:
-  for (i = 0; i < NO_OF_LINEMODES; i++)
-    free (parsed[i]);
+  scm_dynwind_end ();
+  free_parsed_pen_colors (parsed);
   return false;
 }
 
