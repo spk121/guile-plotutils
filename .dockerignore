@@ -1,0 +1,10 @@
+.git
+.github
+autom4te.cache
+build
+guile_plotutils-*
+*.tar.gz
+*.o
+*.lo
+*.la
+.libs

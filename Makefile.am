@@ -121,5 +121,8 @@ EXTRA_DIST = \
   m4/attributes.m4 \
   tools/uninstalled-env.in \
   tools/uninstalled-test-env.in \
+  tools/test-docker-image \
+  Dockerfile \
+  .dockerignore \
   $(TESTS) \
   $(noinst_DATA)

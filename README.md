@@ -39,3 +39,39 @@ build or install libplot in a way that is usable by other program.
 
 It appears to work on some GNU/Linux distros.  Some Debian-based
 distros still have a package for the nearly extinct libplot.
+
+## Trying it with Docker
+
+Since libplot can be hard to come by, each release also publishes a
+container image with Guile 3.0, libplot and guile-plotutils installed.
+It starts a Guile REPL in `/work`; mount a directory there to read and
+write files in it:
+
+```sh
+docker run -it --rm -v "$PWD:/work" ghcr.io/spk121/guile-plotutils
+```
+
+```scheme
+(use-modules (plotutils graph))
+(call-with-output-file "squares.svg"
+  (lambda (port)
+    (graph '(0 1 2 3 4) '(0 1 4 9 16) #:output-format "svg" #:outp port)))
+```
+
+To run a script in the current directory, as yourself so that the files
+it writes are yours:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
+  ghcr.io/spk121/guile-plotutils guile myplot.scm
+```
+
+Images are tagged with the release (`:vX.Y.Z`) and `:latest`.  To
+build one yourself from a source tree, `docker build -t guile-plotutils .`
+
+The image is built, tested and pushed by the Docker workflow in
+`.github/workflows/docker.yml`.  It runs when a `v*` tag is pushed, and
+can be run by hand for an existing tag from Actions > Docker > Run
+workflow; untick "latest" when rebuilding an older release.  The Release
+workflow, which attaches the signed tarball to the GitHub release, runs
+the same way.
