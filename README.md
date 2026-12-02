@@ -66,5 +66,12 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
   ghcr.io/spk121/guile-plotutils guile myplot.scm
 ```
 
-Images are tagged with the release (e.g. `:v1.1.0`) and `:latest`.  To
+Images are tagged with the release (`:vX.Y.Z`) and `:latest`.  To
 build one yourself from a source tree, `docker build -t guile-plotutils .`
+
+The image is built, tested and pushed by the Docker workflow in
+`.github/workflows/docker.yml`.  It runs when a `v*` tag is pushed, and
+can be run by hand for an existing tag from Actions > Docker > Run
+workflow; untick "latest" when rebuilding an older release.  The Release
+workflow, which attaches the signed tarball to the GitHub release, runs
+the same way.
