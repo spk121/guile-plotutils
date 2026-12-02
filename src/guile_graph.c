@@ -26,6 +26,7 @@
 
 #define _GNU_SOURCE
 #include <libguile.h>
+#include <limits.h>
 #include <unistd.h>
 #include <string.h>
 #include <math.h>
@@ -1578,7 +1579,13 @@ reset_vec_reader (VecReader *reader)
 
   /* bump linemode if appropriate */
   if (reader->auto_bump)
-    reader->linemode += ((reader->linemode > 0) ? 1 : -1);
+    {
+      /* away from zero, stopping at the ends of the int range */
+      if (reader->linemode > 0 && reader->linemode < INT_MAX)
+        reader->linemode++;
+      else if (reader->linemode <= 0 && reader->linemode > INT_MIN)
+        reader->linemode--;
+    }
 
   /* reset abscissa if auto-abscissa is in effect */
   if (reader->auto_abscissa)

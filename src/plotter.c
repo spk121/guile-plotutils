@@ -2674,7 +2674,7 @@ set_line_style (Multigrapher *multigrapher, int style, bool use_color)
         j = 0;
 
       else /* neg. pl_linemode_r (no line will be drawn)*/
-        j = (-style - 1) % NO_OF_LINEMODES;
+        j = (-(style + 1)) % NO_OF_LINEMODES; /* no overflow at INT_MIN */
 
       pl_colorname_r (multigrapher->plotter, multigrapher->pen_colors[j]);
     }

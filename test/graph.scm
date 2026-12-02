@@ -566,4 +566,23 @@ what was written to its error port."
       (delete-file name)
       (equal? before after))))
 
+;; Regression: auto-bumping the linemode, or mapping a negative one to a
+;; color, overflowed an int at the ends of its range.
+(test-equal "auto-bump stops at the most negative linemode"
+  (list (+ (- (expt 2 31)) 1) (- (expt 2 31)) (- (expt 2 31)))
+  (map car (graph '(1 #f 2 #f 3) '(1 #f 2 #f 3)
+                  #:line-mode (+ (- (expt 2 31)) 1)
+                  #:test "point-styles")))
+(test-equal "auto-bump stops at the largest linemode"
+  (list (- (expt 2 31) 2) (- (expt 2 31) 1) (- (expt 2 31) 1))
+  (map car (graph '(1 #f 2 #f 3) '(1 #f 2 #f 3)
+                  #:line-mode (- (expt 2 31) 2)
+                  #:test "point-styles")))
+(test-assert "the most negative linemode can be drawn in color"
+  (string-contains (svg-of (lambda (port)
+                             (graph '(1 2 3) '(1 2 3) #:toggle-use-color #t
+                                    #:line-mode (- (expt 2 31)) #:symbol 1
+                                    #:output-format "svg" #:outp port)))
+                   "<svg"))
+
 (test-end "graph.scm")
