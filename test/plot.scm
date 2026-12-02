@@ -243,4 +243,20 @@
           (delete-file name)
           (zero? size))))))
 
+;; Regression: %format-havecap made its Plotter before converting the
+;; capability name, so a name that can't be converted (here, one with a
+;; NUL) threw and leaked the Plotter.  It now converts first; the leak
+;; itself can't be seen from Scheme, but the error must still be raised.
+(test-equal "%format-havecap rejects a capability name it can't convert"
+  'misc-error
+  (catch #t
+    (lambda () ((@@ (plotutils plot) %format-havecap) "svg" "a\x00b") 'no-error)
+    (lambda (key . args) key)))
+(test-equal "%format-havecap still reports an unknown output format"
+  'misc-error
+  (catch #t
+    (lambda () ((@@ (plotutils plot) %format-havecap) "no-such-format" "X")
+            'no-error)
+    (lambda (key . args) key)))
+
 (test-end "plot.scm")

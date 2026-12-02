@@ -363,6 +363,12 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
   int c_outp_fileno_orig = scm_to_int (scm_fileno (outp));
   int c_errp_fileno_orig = scm_to_int (scm_fileno (errp));
   c_type = scm_to_locale_string (type);
+  /* Allocate the smob data now too: allocating it once the Plotter
+     exists would leak the Plotter and its streams if it threw.  */
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (free, c_type, 0); /* only if it throws */
+  data = xmalloc (sizeof (gupl_plotter_t));
+  scm_dynwind_end ();
 
   int c_outp_fileno = dup (c_outp_fileno_orig);
   FILE *c_outp;
@@ -370,6 +376,7 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
   if (c_outp_fileno < 0)
     {
       free (c_type);
+      free (data);
       scm_misc_error ("newpl", "failed to duplicate output port", SCM_EOL);
     }
 
@@ -378,6 +385,7 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
     {
       close (c_outp_fileno);
       free (c_type);
+      free (data);
       scm_misc_error ("newpl", "failed to open duplicated output port",
                       SCM_EOL);
     }
@@ -390,6 +398,7 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
     {
       fclose (c_outp);
       free (c_type);
+      free (data);
       scm_misc_error ("newpl", "failed to duplicate error port", SCM_EOL);
     }
 
@@ -399,6 +408,7 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
       close (c_errp_fileno);
       fclose (c_outp);
       free (c_type);
+      free (data);
       scm_misc_error ("newpl", "failed to open duplicated error port",
                       SCM_EOL);
     }
@@ -424,10 +434,10 @@ gupl_newpl (SCM type, SCM outp, SCM errp, SCM param)
         fclose (c_outp);
       if (errp_opened)
         fclose (c_errp);
+      free (data);
       return SCM_BOOL_F;
     }
 
-  data = scm_malloc (sizeof (gupl_plotter_t));
   data->plotter = ret;
   data->outp = c_outp;
   data->errp = c_errp;
@@ -450,7 +460,13 @@ gupl_format_havecap (SCM s_type, SCM s_cap)
 
   SCM_ASSERT (scm_is_string (s_type), s_type, SCM_ARG1, "%format-havecap");
   SCM_ASSERT (scm_is_string (s_cap), s_cap, SCM_ARG2, "%format-havecap");
+  /* Convert both strings first: conversion can throw, which would leak
+     a Plotter made before it.  */
   c_type = scm_to_locale_string (s_type);
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (free, c_type, 0); /* only if it throws */
+  c_cap = scm_to_locale_string (s_cap);
+  scm_dynwind_end ();
   /* A Plotter just for asking: with no output or error stream, it
      writes nothing, even when deleted.  */
   params = pl_newplparams ();
@@ -458,9 +474,11 @@ gupl_format_havecap (SCM s_type, SCM s_cap)
   pl_deleteplparams (params);
   free (c_type);
   if (plotter == NULL)
-    scm_misc_error ("list-fonts", "unknown output format: ~S",
-                    scm_list_1 (s_type));
-  c_cap = scm_to_locale_string (s_cap);
+    {
+      free (c_cap);
+      scm_misc_error ("list-fonts", "unknown output format: ~S",
+                      scm_list_1 (s_type));
+    }
   ret = pl_havecap_r (plotter, c_cap);
   free (c_cap);
   pl_deletepl_r (plotter);
