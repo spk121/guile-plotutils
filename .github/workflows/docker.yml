@@ -1,8 +1,8 @@
 # Build the Docker image (Guile 3.0, libplot and guile-plotutils
-# installed), smoke-test it, push it to ghcr.io/<owner>/<repo>, then test
-# the pushed image again as a user would pull it.  Runs when a release tag
-# is pushed, or by hand (Actions > Docker > Run workflow) for a tag that
-# already exists.
+# installed), smoke-test it, push it to ghcr.io/<owner>/<repo>, attest
+# where it was built, then test the pushed image again as a user would
+# pull it.  Runs when a release tag is pushed, or by hand (Actions >
+# Docker > Run workflow) for a tag that already exists.
 name: Docker
 
 on:
@@ -20,7 +20,9 @@ on:
 
 permissions:
   contents: read
-  packages: write
+  packages: write      # push the image to ghcr.io
+  attestations: write  # record the build provenance attestation
+  id-token: write      # sign the attestation (with a Sigstore certificate)
 
 jobs:
   docker:
@@ -39,37 +41,61 @@ jobs:
 
       # Build into the local Docker daemon first, so the image is tested
       # before anything is pushed.  (The test suite also runs during the
-      # build, in the Dockerfile's build stage.)
+      # build, in the Dockerfile's build stage.)  The labels are the
+      # standard OCI ones; the source label also links the package to this
+      # repository on GitHub.
       - name: Build
         run: |
           docker build --pull -t "$IMAGE:$TAG" \
+            --label "org.opencontainers.image.title=guile-plotutils" \
+            --label "org.opencontainers.image.description=Guile 3.0 with guile-plotutils, bindings to GNU libplot" \
+            --label "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.version=$TAG" \
-            --label "org.opencontainers.image.description=Guile 3.0 with guile-plotutils, bindings to GNU libplot" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --label "org.opencontainers.image.licenses=GPL-3.0-or-later" \
             .
 
       - name: Test the built image
         run: tools/test-docker-image "$IMAGE:$TAG"
 
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+      - name: Log in to ghcr.io
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          GH_TOKEN: ${{ github.token }}
 
+      # The digest is the registry's, of what was pushed: the attestation
+      # names it, and the last test pulls it.
       - name: Push
+        id: push
         run: |
           docker push "$IMAGE:$TAG"
           if [ "$LATEST" = true ]; then
             docker tag "$IMAGE:$TAG" "$IMAGE:latest"
             docker push "$IMAGE:latest"
           fi
+          digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" \
+                     --format '{{.Manifest.Digest}}')
+          echo "Pushed $IMAGE@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-      # Remove the local copies, so this test pulls the image from the
-      # registry, as someone trying guile-plotutils would.
+      # An unforgeable statement of which workflow, commit and repository
+      # built the image, stored with it in the registry.  Check it with
+      #   gh attestation verify oci://ghcr.io/OWNER/REPO:TAG --owner OWNER
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      # Remove the local copies, so this test pulls the pushed image from
+      # the registry, as someone trying guile-plotutils would.
       - name: Test the pushed image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           docker image rm "$IMAGE:$TAG"
           [ "$LATEST" != true ] || docker image rm "$IMAGE:latest"
-          tools/test-docker-image "$IMAGE:$TAG"
+          tools/test-docker-image "$IMAGE@$DIGEST"
