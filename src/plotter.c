@@ -2726,8 +2726,8 @@ plot_point (Multigrapher *multigrapher, const Point *point)
       pl_flinewidth_r (multigrapher->plotter,
                        point->line_width * (double)PLOT_SIZE);
 
-      if (point->fill_fraction < 0.0)
-        intfill = 0; /* transparent */
+      if (!(point->fill_fraction >= 0.0))
+        intfill = 0; /* transparent (NaN too, though it's rejected earlier) */
       else           /* guaranteed to be <= 1.0 */
         intfill = 1 + IROUND ((1.0 - point->fill_fraction) * 0xfffe);
       pl_filltype_r (multigrapher->plotter, intfill);

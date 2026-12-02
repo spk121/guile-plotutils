@@ -924,7 +924,7 @@ gupl_fill_fraction_x (SCM s_graph, SCM s_fraction)
               "fill-fraction!");
   c_graph = _scm_to_graph (s_graph);
   c_graph->local_fill_fraction = scm_to_double (s_fraction);
-  if (c_graph->local_fill_fraction > 1.0)
+  if (!(c_graph->local_fill_fraction <= 1.0)) /* also rejects NaN */
     scm_out_of_range ("fill-fraction!", s_fraction);
   c_graph->fill_fraction = c_graph->local_fill_fraction;
   c_graph->new_fill_fraction = true;
@@ -1066,9 +1066,19 @@ gupl_dataset_style_x (SCM s_graph, SCM s_symbol, SCM s_symbol_size,
   SCM_ASSERT (scm_is_bool (s_use_color), s_use_color, SCM_ARG7, who);
   c_graph = _scm_to_graph (s_graph);
 
-  c_graph->symbol_index = scm_to_int_arg (s_symbol);
+  /* Check every value before changing anything.  */
+  int symbol = scm_to_int_arg (s_symbol);
+  double symbol_size = scm_to_double (s_symbol_size);
+  double line_width = scm_to_double (s_line_width);
+  double fill_fraction = scm_to_double (s_fill_fraction);
+  if (symbol < 0 || symbol > 255)
+    scm_out_of_range (who, s_symbol);
+  if (!(fill_fraction <= 1.0)) /* also rejects NaN */
+    scm_out_of_range (who, s_fill_fraction);
+
+  c_graph->symbol_index = symbol;
   c_graph->new_symbol = true;
-  c_graph->symbol_size = scm_to_double (s_symbol_size);
+  c_graph->symbol_size = symbol_size;
   c_graph->new_symbol_size = true;
   {
     char *name = scm_to_locale_string (s_font_name);
@@ -1079,9 +1089,9 @@ gupl_dataset_style_x (SCM s_graph, SCM s_symbol, SCM s_symbol_size,
     else
       set_symbol_font_name (c_graph, name);
   }
-  c_graph->plot_line_width = scm_to_double (s_line_width);
+  c_graph->plot_line_width = line_width;
   c_graph->new_plot_line_width = true;
-  c_graph->fill_fraction = scm_to_double (s_fill_fraction);
+  c_graph->fill_fraction = fill_fraction;
   c_graph->new_fill_fraction = true;
   c_graph->use_color = scm_is_true (s_use_color);
   c_graph->new_use_color = true;

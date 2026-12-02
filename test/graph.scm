@@ -592,4 +592,31 @@ what was written to its error port."
     (load-extension "libguile-plotutils" "gupl_graph_init")
     ((@@ (plotutils graph) graph?) gr)))
 
+;; Regression: a NaN fill fraction was accepted, and converted to an int
+;; when drawn.  %dataset-style! checked neither it nor the symbol number.
+(test-equal "fill-fraction! rejects NaN"
+  'out-of-range
+  (catch #t
+    (lambda ()
+      ((@@ (plotutils graph) fill-fraction!)
+       ((@@ (plotutils graph) new-graph)) +nan.0)
+      'no-error)
+    (lambda (key . args) key)))
+(test-equal "%dataset-style! rejects a NaN fill fraction"
+  'out-of-range
+  (catch #t
+    (lambda ()
+      ((@@ (plotutils graph) %dataset-style!)
+       ((@@ (plotutils graph) new-graph)) 1 0.03 "ZapfDingbats" -1 +nan.0 #f)
+      'no-error)
+    (lambda (key . args) key)))
+(test-equal "%dataset-style! rejects a symbol number above 255"
+  'out-of-range
+  (catch #t
+    (lambda ()
+      ((@@ (plotutils graph) %dataset-style!)
+       ((@@ (plotutils graph) new-graph)) 256 0.03 "ZapfDingbats" -1 -1 #f)
+      'no-error)
+    (lambda (key . args) key)))
+
 (test-end "graph.scm")
