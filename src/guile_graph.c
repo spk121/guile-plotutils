@@ -2773,5 +2773,7 @@ gupl_graph_init (void)
                           gupl_generate_multigraph);
       scm_c_define_gsubr ("reposition!", 4, 0, 0, gupl_reposition_x);
       scm_c_define_gsubr ("%graph-test", 2, 0, 0, gupl_graph_test);
+
+      first = 0;
     }
 }

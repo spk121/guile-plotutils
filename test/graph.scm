@@ -585,4 +585,11 @@ what was written to its error port."
                                     #:output-format "svg" #:outp port)))
                    "<svg"))
 
+;; Regression: initializing the extension a second time made a new graph
+;; type, so graphs made before it were no longer graphs.
+(test-assert "graphs survive loading the extension again"
+  (let ((gr ((@@ (plotutils graph) new-graph))))
+    (load-extension "libguile-plotutils" "gupl_graph_init")
+    ((@@ (plotutils graph) graph?) gr)))
+
 (test-end "graph.scm")
