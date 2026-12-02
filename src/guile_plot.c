@@ -10,6 +10,7 @@
 #include <libguile.h>
 
 #include "guile_plot.h"
+#include "libcommon.h"
 #include "plot.h"
 
 #define PORT_ERR (-1)
@@ -571,7 +572,7 @@ gupl_linedash_x (SCM s_plotter, SCM s_dashes, SCM s_offset)
   c_plotter = _scm_to_plotter (s_plotter);
   if (all_int)
     {
-      int *dashes = scm_malloc ((n > 0 ? n : 1) * sizeof (int));
+      int *dashes = xmalloc ((n > 0 ? n : 1) * sizeof (int));
       for (i = 0, rest = s_dashes; i < n; i++, rest = scm_cdr (rest))
         dashes[i] = scm_to_int (scm_car (rest));
       c_ret = pl_linedash_r (c_plotter, (int)n, dashes,
@@ -580,7 +581,7 @@ gupl_linedash_x (SCM s_plotter, SCM s_dashes, SCM s_offset)
     }
   else
     {
-      double *dashes = scm_malloc ((n > 0 ? n : 1) * sizeof (double));
+      double *dashes = xmalloc ((n > 0 ? n : 1) * sizeof (double));
       for (i = 0, rest = s_dashes; i < n; i++, rest = scm_cdr (rest))
         dashes[i] = scm_to_double (scm_car (rest));
       c_ret = pl_flinedash_r (c_plotter, (int)n, dashes,

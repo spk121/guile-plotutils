@@ -670,7 +670,7 @@ gupl_new_graph (void)
   graph_t *c_graph;
   SCM s_graph;
 
-  c_graph = (graph_t *)scm_malloc (sizeof (graph_t));
+  c_graph = (graph_t *)xmalloc (sizeof (graph_t));
   initialize_struct_graph (c_graph);
   SCM_NEWSMOB (s_graph, graph_tag, c_graph);
   return (s_graph);
@@ -1924,7 +1924,7 @@ gupl_xy_data_x (SCM s_graph, SCM s_xvec, SCM s_yvec, SCM s_xerr, SCM s_yerr)
       free (c_graph->reader);
       c_graph->reader = NULL;
       c_graph->no_of_points = 0;
-      c_graph->p = scm_malloc (c_graph->points_length * sizeof (Point));
+      c_graph->p = xmalloc (c_graph->points_length * sizeof (Point));
 
       c_graph->reader = new_vec_reader (
           s_xvec, s_yvec, s_xerr, s_yerr,
@@ -2194,11 +2194,29 @@ close_page (Multigrapher *mg, FILE *c_outp, FILE *c_errp)
   fclose (c_errp);
 }
 
+/* A page being drawn, closed with close_page on leaving the dynwind
+   context that drawing happens in, even by a Scheme error (such as
+   running out of memory), so that the streams and Plotter aren't
+   leaked.  */
+typedef struct
+{
+  Multigrapher *mg;
+  FILE *outp;
+  FILE *errp;
+} page_t;
+
+static void
+close_page_unwind (void *data)
+{
+  page_t *page = data;
+
+  close_page (page->mg, page->outp, page->errp);
+}
+
 SCM
 gupl_generate (SCM s_graph, SCM outp, SCM errp)
 {
-  Multigrapher *mg = NULL;
-  FILE *c_outp, *c_errp;
+  page_t page = { NULL, NULL, NULL };
   char error[256];
   bool ok;
 
@@ -2208,11 +2226,13 @@ gupl_generate (SCM s_graph, SCM outp, SCM errp)
   SCM_ASSERT (scm_is_true (scm_output_port_p (errp)), errp, SCM_ARG3,
               "generate");
 
-  ports_to_plotter_files (outp, errp, "generate", &c_outp, &c_errp);
+  ports_to_plotter_files (outp, errp, "generate", &page.outp, &page.errp);
 
-  ok = draw_graph (_scm_to_graph (s_graph), &mg, c_outp, c_errp, true, error,
-                   sizeof error);
-  close_page (mg, c_outp, c_errp);
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (close_page_unwind, &page, SCM_F_WIND_EXPLICITLY);
+  ok = draw_graph (_scm_to_graph (s_graph), &page.mg, page.outp, page.errp,
+                   true, error, sizeof error);
+  scm_dynwind_end (); /* closes the page */
   if (!ok)
     scm_misc_error ("generate", "~A",
                     scm_list_1 (scm_from_locale_string (error)));
@@ -2226,8 +2246,7 @@ SCM
 gupl_generate_multigraph (SCM s_graphs, SCM outp, SCM errp)
 {
   const char *who = "generate-multigraph";
-  Multigrapher *mg = NULL;
-  FILE *c_outp, *c_errp;
+  page_t page = { NULL, NULL, NULL };
   char error[256];
   bool ok = true;
   SCM rest;
@@ -2238,12 +2257,14 @@ gupl_generate_multigraph (SCM s_graphs, SCM outp, SCM errp)
   SCM_ASSERT (scm_is_true (scm_output_port_p (outp)), outp, SCM_ARG2, who);
   SCM_ASSERT (scm_is_true (scm_output_port_p (errp)), errp, SCM_ARG3, who);
 
-  ports_to_plotter_files (outp, errp, who, &c_outp, &c_errp);
+  ports_to_plotter_files (outp, errp, who, &page.outp, &page.errp);
 
+  scm_dynwind_begin (0);
+  scm_dynwind_unwind_handler (close_page_unwind, &page, SCM_F_WIND_EXPLICITLY);
   for (rest = s_graphs; ok && !scm_is_null (rest); rest = scm_cdr (rest))
-    ok = draw_graph (_scm_to_graph (scm_car (rest)), &mg, c_outp, c_errp,
-                     mg == NULL, error, sizeof error);
-  close_page (mg, c_outp, c_errp);
+    ok = draw_graph (_scm_to_graph (scm_car (rest)), &page.mg, page.outp,
+                     page.errp, page.mg == NULL, error, sizeof error);
+  scm_dynwind_end (); /* closes the page */
   if (!ok)
     scm_misc_error (who, "~A", scm_list_1 (scm_from_locale_string (error)));
   return SCM_UNSPECIFIED;

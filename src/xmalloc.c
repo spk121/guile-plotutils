@@ -17,8 +17,20 @@
    Boston, MA 02110-1301, USA. */
 
 #include <stdlib.h>
-#include <stdio.h>
+#include <libguile.h>
 #include "libcommon.h"
+
+/* These allocators are called from Guile procedures, so on failure they
+   throw a Scheme out-of-memory error (as Guile's own allocator does when
+   it can) rather than ending the program.  scm_malloc can't be used
+   instead: in Guile 3 it aborts.  */
+
+static void
+out_of_memory (void)
+{
+  scm_error (scm_from_latin1_symbol ("out-of-memory"), NULL,
+             "Out of memory", SCM_EOL, SCM_BOOL_F);
+}
 
 void *
 xmalloc (size_t length)
@@ -26,29 +38,23 @@ xmalloc (size_t length)
   void *p;
   if (length == 0)
     length = 1;
-  p = (void *)malloc (length);
-
-  if (p == (void *)NULL)
-    {
-      perror ("out of memory");
-      exit (EXIT_FAILURE);
-    }
+  p = malloc (length);
+  if (p == NULL)
+    out_of_memory ();
   return p;
 }
 
 void *
 xrealloc (void *p, size_t length)
 {
+  void *q;
   if (length == 0)
     length = 1;
-  p = (void *)realloc (p, length);
-
-  if (p == (void *)NULL)
-    {
-      perror ("out of memory");
-      exit (EXIT_FAILURE);
-    }
-  return p;
+  /* on failure, P is still valid and still the caller's */
+  q = realloc (p, length);
+  if (q == NULL)
+    out_of_memory ();
+  return q;
 }
 
 void *
@@ -60,12 +66,8 @@ xcalloc (size_t nmemb, size_t size)
       nmemb = 1;
       size = 1;
     }
-  p = (void *)calloc (nmemb, size);
-
-  if (p == (void *)NULL)
-    {
-      perror ("out of memory");
-      exit (EXIT_FAILURE);
-    }
+  p = calloc (nmemb, size);
+  if (p == NULL)
+    out_of_memory ();
   return p;
 }
