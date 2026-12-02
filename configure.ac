@@ -18,7 +18,7 @@ dnl Process this file with autoconf to produce a configure script
 ################
 # Package Info
 
-AC_INIT([Guile Plotutils], [1.1.0], [spk121@yahoo.com], [guile_plotutils])
+AC_INIT([Guile Plotutils], [1.1.1], [spk121@yahoo.com], [guile_plotutils])
 
 AC_CONFIG_AUX_DIR([build-aux])
 AC_CONFIG_SRCDIR([src/guile_plot.c])
@@ -37,8 +37,10 @@ AC_CONFIG_MACRO_DIR([m4])
 # symbols), following libtool's rules.  3:0:0 in 1.1.0: gupl_pen_colors
 # was removed and gupl_xy_data_x's signature changed (an incompatible
 # change, so current was bumped and age reset), besides added symbols.
+# 3:1:0 in 1.1.1: the source changed but the interface didn't, so only
+# revision was bumped.
 
-LIBGUILE_PLOTUTILS_INTERFACE="3:0:0"
+LIBGUILE_PLOTUTILS_INTERFACE="3:1:0"
 AC_SUBST([LIBGUILE_PLOTUTILS_INTERFACE])
 
 ################
