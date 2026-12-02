@@ -899,6 +899,11 @@ new_multigrapher_with_ports (const multigrapher_create_init *init)
 
   /* set Plotter parameters */
   plotter_params = pl_newplparams ();
+  if (plotter_params == NULL)
+    {
+      free (multigrapher);
+      return (Multigrapher *)NULL;
+    }
   pl_setplparam (plotter_params, "BG_COLOR", (void *)init->bg_color);
   pl_setplparam (plotter_params, "BITMAPSIZE", (void *)init->bitmap_size);
   pl_setplparam (plotter_params, "EMULATE_COLOR", (void *)init->emulate_color);

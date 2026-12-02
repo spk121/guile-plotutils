@@ -184,6 +184,9 @@ gupl_newplparams (void)
 {
   plPlotterParams *c_plparams;
   c_plparams = pl_newplparams ();
+  if (c_plparams == NULL) /* checked here: the assert may be compiled out */
+    scm_error (scm_from_latin1_symbol ("out-of-memory"), "newplparams",
+               "Out of memory", SCM_EOL, SCM_BOOL_F);
   return _scm_from_plparams (c_plparams);
 }
 
@@ -470,6 +473,13 @@ gupl_format_havecap (SCM s_type, SCM s_cap)
   /* A Plotter just for asking: with no output or error stream, it
      writes nothing, even when deleted.  */
   params = pl_newplparams ();
+  if (params == NULL)
+    {
+      free (c_type);
+      free (c_cap);
+      scm_error (scm_from_latin1_symbol ("out-of-memory"), "%format-havecap",
+                 "Out of memory", SCM_EOL, SCM_BOOL_F);
+    }
   plotter = pl_newpl_r (c_type, NULL, NULL, NULL, params);
   pl_deleteplparams (params);
   free (c_type);
