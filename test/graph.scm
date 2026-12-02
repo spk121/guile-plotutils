@@ -619,4 +619,11 @@ what was written to its error port."
       'no-error)
     (lambda (key . args) key)))
 
+;; The points array's counts are now size_t, and its growth is checked
+;; for overflow.  An overflow needs billions of points, too many to test,
+;; but growing the array past its first sizes must still keep every point.
+(test-equal "the points array grows to hold every point"
+  5000
+  (graph (iota 5000) (iota 5000) #:test "no_of_points"))
+
 (test-end "graph.scm")

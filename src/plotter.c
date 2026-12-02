@@ -2687,9 +2687,9 @@ set_line_style (Multigrapher *multigrapher, int style, bool use_color)
  */
 
 void
-plot_point_array (Multigrapher *multigrapher, const Point *p, int length)
+plot_point_array (Multigrapher *multigrapher, const Point *p, size_t length)
 {
-  int index;
+  size_t index;
 
   for (index = 0; index < length; index++)
     plot_point (multigrapher, &(p[index]));

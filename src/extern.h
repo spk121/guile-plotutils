@@ -175,7 +175,7 @@ extern void draw_frame_of_graph (Multigrapher *multigrapher, bool draw_canvas);
 extern void plot_point (Multigrapher *multigrapher, const Point *point);
 
 extern void plot_point_array (Multigrapher *multigrapher, const Point *p,
-                              int length);
+                              size_t length);
 
 extern void end_polyline_and_flush (Multigrapher *multigrapher);
 
@@ -184,7 +184,7 @@ extern void end_polyline_and_flush (Multigrapher *multigrapher);
 typedef struct
 {
   const Point *p;
-  int length;
+  size_t length;
   bool transpose_axes;
   int clip_mode;
   double *min_x;

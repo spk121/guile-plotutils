@@ -27,6 +27,7 @@
 #define _GNU_SOURCE
 #include <libguile.h>
 #include <limits.h>
+#include <stdint.h>
 #include <unistd.h>
 #include <string.h>
 #include <math.h>
@@ -258,8 +259,8 @@ struct graph
 
   /* for storage of data points (if we're not acting as a filter) */
   Point *p;          /* points array */
-  int points_length; /* length of the points array, in points */
-  int no_of_points;  /* number of points stored in it */
+  size_t points_length; /* length of the points array, in points */
+  size_t no_of_points;  /* number of points stored in it */
 
   /* support for multigraphing */
   double reposition_trans_x, reposition_trans_y;
@@ -313,7 +314,8 @@ static int print_graph (SCM x, SCM port, scm_print_state *pstate);
 static bool parse_pen_string (const char *pen_s,
                               char *pen_colors[NO_OF_LINEMODES]);
 static dataset_status_t read_vector_dataset (VecReader *reader, Point **p_addr,
-                                             int *length, int *no_of_points);
+                                             size_t *length,
+                                             size_t *no_of_points);
 static dataset_status_t read_vector_point (VecReader *reader, Point *point);
 static dataset_status_t read_point_from_list (VecReader *reader, Point *point);
 static void replace_graph_string_from_scm (const char **slot, bool *owned,
@@ -333,12 +335,24 @@ scm_to_int_arg (SCM x)
   return scm_to_int (scm_is_exact (x) ? x : scm_inexact_to_exact (x));
 }
 
-#define NEW_POINT_ARRAY_LENGTH(old_len)                                       \
-  ((old_len) <= 0                                                             \
-       ? 1024 /* an empty array must still grow */                            \
-       : (old_len) * sizeof (Point) < 10000000                                \
-             ? 2 * (old_len)                                                  \
-             : (old_len) + (int)(10000000 / sizeof (Point)))
+/* The length to grow a points array of OLD_LEN points to: double it, but
+   by at most 10MB at a time.  Throws out-of-memory if it can't grow, so
+   that the size in bytes can't overflow.  */
+static size_t
+new_point_array_length (size_t old_len)
+{
+  const size_t max_len = SIZE_MAX / sizeof (Point);
+  size_t step;
+
+  if (old_len == 0)
+    return 1024; /* an empty array must still grow */
+  if (old_len >= max_len)
+    scm_error (scm_from_latin1_symbol ("out-of-memory"), "xy-data!",
+               "Out of memory", SCM_EOL, SCM_BOOL_F);
+  step = (old_len * sizeof (Point) < 10000000 ? old_len
+                                              : 10000000 / sizeof (Point));
+  return (step > max_len - old_len ? max_len : old_len + step);
+}
 
 void
 initialize_struct_graph (graph_t *p)
@@ -1605,7 +1619,8 @@ reset_vec_reader (VecReader *reader)
 }
 
 void
-read_vector (VecReader *reader, Point **p_addr, int *length, int *no_of_points)
+read_vector (VecReader *reader, Point **p_addr, size_t *length,
+             size_t *no_of_points)
 {
   dataset_status_t status;
 
@@ -1634,8 +1649,8 @@ read_vector (VecReader *reader, Point **p_addr, int *length, int *no_of_points)
 }
 
 static dataset_status_t
-read_vector_dataset (VecReader *reader, Point **p_addr, int *length,
-                     int *no_of_points)
+read_vector_dataset (VecReader *reader, Point **p_addr, size_t *length,
+                     size_t *no_of_points)
 {
   Point *p = *p_addr;
   dataset_status_t status;
@@ -1647,10 +1662,8 @@ read_vector_dataset (VecReader *reader, Point **p_addr, int *length,
        */
       if (*no_of_points >= *length)
         {
-          int old_length, new_length;
+          size_t new_length = new_point_array_length (*length);
 
-          old_length = *length;
-          new_length = NEW_POINT_ARRAY_LENGTH (old_length);
           p = (Point *)xrealloc (p, new_length * sizeof (Point));
           /* publish the new buffer immediately: reading a point can throw
              a Scheme error, which would otherwise leave *p_addr dangling */
@@ -2373,10 +2386,10 @@ gupl_graph_test (SCM s_graph, SCM s_name)
     {
       /* each stored point as (x y xmin xmax ymin ymax), with #f for the
          limits of a missing error bar */
-      int i;
+      size_t i;
 
       ret = SCM_EOL;
-      for (i = c_graph->no_of_points - 1; i >= 0; i--)
+      for (i = c_graph->no_of_points; i-- > 0;)
         {
           const Point *pt = &c_graph->p[i];
           ret = scm_cons (
@@ -2397,10 +2410,10 @@ gupl_graph_test (SCM s_graph, SCM s_name)
     {
       /* each stored point's style, as (linemode symbol symbol-size
          line-width fill-fraction use-color symbol-font-name) */
-      int i;
+      size_t i;
 
       ret = SCM_EOL;
-      for (i = c_graph->no_of_points - 1; i >= 0; i--)
+      for (i = c_graph->no_of_points; i-- > 0;)
         {
           const Point *pt = &c_graph->p[i];
           ret = scm_cons (
@@ -2422,7 +2435,7 @@ gupl_graph_test (SCM s_graph, SCM s_name)
                ? scm_from_locale_string (c_graph->warnings.text)
                : SCM_BOOL_F);
   else if (!strcmp (c_name, "no_of_points"))
-    ret = scm_from_int (c_graph->no_of_points);
+    ret = scm_from_size_t (c_graph->no_of_points);
   else if (!strcmp (c_name, "first_file_of_graph"))
     ret = scm_from_bool (c_graph->first_file_of_graph);
   else if (!strcmp (c_name, "first_graph_of_multigraph"))
@@ -2614,8 +2627,8 @@ gupl_graph_test (SCM s_graph, SCM s_name)
 
   /* for storage of data points (if we're not acting as a filter) */
   Point *p;		   /* points array */
-  int points_length;	   /* length of the points array, in points */
-  int no_of_points;	   /* number of points stored in it */
+  size_t points_length;	   /* length of the points array, in points */
+  size_t no_of_points;	   /* number of points stored in it */
 
   /* support for multigraphing */
   double reposition_trans_x, reposition_trans_y;
