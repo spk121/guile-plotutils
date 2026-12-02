@@ -1,5 +1,56 @@
 Guile-Plotutils NEWS - History of user-visible changes
 
+Changes in 1.1.1 (since 1.1.0)
+
+* New features
+
+** A container image.  Each release now also publishes
+   ghcr.io/spk121/guile-plotutils, with Guile 3.0, libplot and
+   guile-plotutils installed, so guile-plotutils can be tried without
+   building it or finding a libplot.  It starts a Guile REPL in /work;
+   see the README.  The image is tested before and after it is
+   published, and carries a build provenance attestation.
+
+* Changes in behaviour
+
+** Running out of memory in the extension library now raises a Scheme
+   out-of-memory error, instead of ending the program.
+
+** A NaN fill fraction or symbol size is now rejected, and symbol! no
+   longer changes the graph when it rejects its arguments.
+
+* Bug fixes
+
+** Fixed a stack buffer overflow when a tick spacing is far larger than
+   the axis range, e.g. #:x-limits '(0 10 1e300).
+
+** Fixed a file descriptor leak in graph and multigraph when the error
+   port has no file descriptor, such as a string port.
+
+** Fixed leaks of a Plotter when the graphing device can't be closed,
+   and when newpl or list-fonts is given a string that can't be
+   converted.
+
+** Fixed signed integer overflows when auto-bumping a linemode at the
+   ends of the int range, and when drawing the most negative linemode
+   in color.
+
+** Loading the extension library a second time no longer makes the
+   graphs created before it unusable.
+
+** The number of points in a graph is no longer limited to an int.
+
+* License
+
+** The source files now carry the GNU GPL version 3 or later notice,
+   matching COPYING.  The files from GNU plotutils were under version 2
+   or any later version, which allows this.
+
+* Library
+
+** The extension library's libtool version is now 3:1:0.  Its interface
+   is unchanged, and its soname is still libguile-plotutils.so.3.
+
 Changes in 1.1.0 (since 1.0.3)
 
 * New features
