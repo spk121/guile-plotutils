@@ -2485,21 +2485,21 @@ gupl_graph_test (SCM s_graph, SCM s_name)
   else if (!strcmp (c_name, "output_format"))
     {
       if (c_graph->output_format)
-        ret = scm_from_latin1_string (c_graph->output_format);
+        ret = scm_from_locale_string (c_graph->output_format);
       else
         ret = SCM_BOOL_F;
     }
   else if (!strcmp (c_name, "bg_color"))
     {
       if (c_graph->bg_color)
-        ret = scm_from_latin1_string (c_graph->bg_color);
+        ret = scm_from_locale_string (c_graph->bg_color);
       else
         ret = SCM_BOOL_F;
     }
   else if (!strcmp (c_name, "bitmap_size"))
     {
       if (c_graph->bitmap_size)
-        ret = scm_from_latin1_string (c_graph->bitmap_size);
+        ret = scm_from_locale_string (c_graph->bitmap_size);
       else
         ret = SCM_BOOL_F;
     }
@@ -2521,7 +2521,7 @@ gupl_graph_test (SCM s_graph, SCM s_name)
   else if (!strcmp (c_name, "rotation_angle"))
     {
       if (c_graph->rotation_angle)
-        ret = scm_from_latin1_string (c_graph->rotation_angle);
+        ret = scm_from_locale_string (c_graph->rotation_angle);
       else
         ret = SCM_BOOL_F;
     }
@@ -2587,7 +2587,7 @@ gupl_graph_test (SCM s_graph, SCM s_name)
   else if (!strcmp (c_name, "font_name"))
     {
       if (c_graph->font_name)
-        ret = scm_from_latin1_string (c_graph->font_name);
+        ret = scm_from_locale_string (c_graph->font_name);
       else
         ret = SCM_BOOL_F;
     }

@@ -640,4 +640,17 @@ what was written to its error port."
           ((@@ (plotutils graph) %graph-test) gr "symbol_index")
           ((@@ (plotutils graph) %graph-test) gr "symbol_size"))))
 
+;; Regression: %graph-test read back strings stored in the locale's
+;; encoding as Latin-1, garbling non-ASCII text.  Needs a UTF-8 locale.
+(let ((saved (setlocale LC_ALL)))
+  (if (false-if-exception (setlocale LC_ALL "C.UTF-8"))
+      (begin
+        (test-equal "%graph-test returns non-ASCII strings intact"
+          "Café"
+          (graph '(1 2) '(1 2) #:font-name "Café" #:test "font_name"))
+        (setlocale LC_ALL saved))
+      (begin
+        (test-skip 1)
+        (test-assert "%graph-test returns non-ASCII strings intact" #t))))
+
 (test-end "graph.scm")
