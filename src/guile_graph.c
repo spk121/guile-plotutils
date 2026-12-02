@@ -1422,29 +1422,36 @@ SCM
 gupl_symbol_x (SCM s_graph, SCM s_index, SCM s_size)
 {
   graph_t *c_graph;
+  int c_index = 1;
+  double c_size = 0.0;
+
+  /* Check every argument before changing the graph.  */
   SCM_ASSERT (_scm_is_graph (s_graph), s_graph, SCM_ARG1, "symbol!");
+  if (!SCM_UNBNDP (s_index))
+    {
+      SCM_ASSERT (scm_is_integer (s_index), s_index, SCM_ARG2, "symbol!");
+      c_index = scm_to_int_arg (s_index);
+      if (c_index < 0 || c_index > 255)
+        scm_out_of_range ("symbol!", s_index);
+    }
+  if (!SCM_UNBNDP (s_index) && !SCM_UNBNDP (s_size))
+    {
+      SCM_ASSERT (scm_is_real (s_size), s_size, SCM_ARG3, "symbol!");
+      c_size = scm_to_double (s_size);
+      if (!(c_size > 0.0)) /* also rejects NaN */
+        scm_out_of_range ("symbol!", s_size);
+    }
+
   c_graph = _scm_to_graph (s_graph);
   c_graph->new_symbol = true;
-  c_graph->symbol_index = 1;
-
-  if (SCM_UNBNDP (s_index))
-    return SCM_UNSPECIFIED;
-
-  SCM_ASSERT (scm_is_integer (s_index), s_index, SCM_ARG2, "symbol!");
-  c_graph->local_symbol_index = scm_to_int_arg (s_index);
-  if (c_graph->local_symbol_index < 0 || c_graph->local_symbol_index > 255)
-    scm_out_of_range ("symbol!", s_index);
-  c_graph->symbol_index = c_graph->local_symbol_index;
-
-  if (SCM_UNBNDP (s_size))
-    return SCM_UNSPECIFIED;
-
-  c_graph->local_symbol_size = scm_to_double (s_size);
-  if (c_graph->local_symbol_size <= 0.0)
-    scm_out_of_range ("symbol!", s_size);
-
-  c_graph->symbol_size = c_graph->local_symbol_size;
-  c_graph->new_symbol_size = true;
+  c_graph->local_symbol_index = c_index;
+  c_graph->symbol_index = c_index;
+  if (!SCM_UNBNDP (s_index) && !SCM_UNBNDP (s_size))
+    {
+      c_graph->local_symbol_size = c_size;
+      c_graph->symbol_size = c_size;
+      c_graph->new_symbol_size = true;
+    }
   return SCM_UNSPECIFIED;
 }
 

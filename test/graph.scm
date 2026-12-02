@@ -626,4 +626,18 @@ what was written to its error port."
   5000
   (graph (iota 5000) (iota 5000) #:test "no_of_points"))
 
+;; Regression: symbol! changed the graph's symbol before checking its
+;; arguments, so a rejected call still left the graph changed.
+(test-equal "a rejected symbol! leaves the graph's symbol alone"
+  '(out-of-range out-of-range 0 0.03)
+  (let ((gr ((@@ (plotutils graph) new-graph)))
+        (symbol! (@@ (plotutils graph) symbol!))
+        (key-of (lambda (thunk)
+                  (catch #t (lambda () (thunk) 'no-error)
+                    (lambda (key . args) key)))))
+    (list (key-of (lambda () (symbol! gr 300)))
+          (key-of (lambda () (symbol! gr 2 -1)))
+          ((@@ (plotutils graph) %graph-test) gr "symbol_index")
+          ((@@ (plotutils graph) %graph-test) gr "symbol_size"))))
+
 (test-end "graph.scm")
