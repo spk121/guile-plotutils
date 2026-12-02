@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 Michael L. Gran <spk121@yahoo.com>
+/* Copyright (C) 2010, 2021, 2026 Michael L. Gran <spk121@yahoo.com>
 
    This file is part of Guile Plotutils.
 

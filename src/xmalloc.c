@@ -1,6 +1,6 @@
-/* Copyright (C) 1995, 1996, 1997, 1998, 1999, 2000, 2005, 2008, 2026 Free
+/* Copyright (C) 1995, 1996, 1997, 1998, 1999, 2000, 2005, 2008 Free
    Software Foundation, Inc.
-   Copyright (C) 2026 Michael L. Gran <spk121@yahoo.com>
+   Copyright (C) 2021, 2026 Michael L. Gran <spk121@yahoo.com>
 
    This file is part of Guile Plotutils. It is based on a file from the GNU
    plotutils package.
