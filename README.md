@@ -66,6 +66,8 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
   ghcr.io/spk121/guile-plotutils guile myplot.scm
 ```
 
-Images are tagged with the release (`:vX.Y.Z`) and `:latest`.  To
-build one yourself from a source tree, `docker build -t guile-plotutils .`
+Images are tagged with the release (`:vX.Y.Z`) and `:latest`; the
+[package page](https://github.com/spk121/guile-plotutils/pkgs/container/guile-plotutils)
+lists them.  To build one yourself from a source tree,
+`docker build -t guile-plotutils .`
 
