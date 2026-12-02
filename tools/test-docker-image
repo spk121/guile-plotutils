@@ -5,7 +5,7 @@
 #
 #   tools/test-docker-image IMAGE
 #
-# Exits nonzero if any check fails.
+# Exits nonzero if any check fails, or any container exits nonzero.
 
 set -eu
 
@@ -18,13 +18,17 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 status=0
 
+fail () {
+    echo "FAIL: $1" >&2
+    status=1
+}
+
 check () {
     # check NAME FILE PATTERN: FILE must contain PATTERN
-    if grep -q "$3" "$2"; then
+    if [ -f "$2" ] && grep -q "$3" "$2"; then
         echo "PASS: $1"
     else
-        echo "FAIL: $1" >&2
-        status=1
+        fail "$1"
     fi
 }
 
@@ -35,7 +39,7 @@ docker run --rm "$image" guile -c '
   (use-modules (plotutils graph))
   (graph (quote (0 1 2 3 4)) (quote (0 1 4 9 16))
          #:output-format "svg" #:top-label "y = x^2")' > "$work/graph.svg" \
-    || true
+    || fail "the graph container exited with status $?"
 check "graph writes an SVG plot to standard output" "$work/graph.svg" '<polyline'
 
 # (plotutils plot), the libplot interface
@@ -47,7 +51,8 @@ docker run --rm "$image" guile -c '
     (space! p 0 0 10 10)
     (line! p 0 0 10 10)
     (closepl! p)
-    (deletepl! p))' > "$work/plot.svg" || true
+    (deletepl! p))' > "$work/plot.svg" \
+    || fail "the libplot container exited with status $?"
 check "the libplot interface draws an SVG" "$work/plot.svg" '<svg'
 
 # a script in the mounted /work directory, writing a file there
@@ -59,12 +64,8 @@ cat > "$work/myplot.scm" <<'SCM'
 SCM
 # as the README suggests, run as the calling user, so the file is theirs
 docker run --rm --user "$(id -u):$(id -g)" -v "$work:/work" "$image" \
-    guile myplot.scm || true
-if [ -f "$work/myplot.svg" ]; then
-    check "a script in /work writes its plot to /work" "$work/myplot.svg" '<svg'
-else
-    echo "FAIL: a script in /work writes its plot to /work (no file)" >&2
-    status=1
-fi
+    guile myplot.scm \
+    || fail "the script's container exited with status $?"
+check "a script in /work writes its plot to /work" "$work/myplot.svg" '<svg'
 
 exit $status
