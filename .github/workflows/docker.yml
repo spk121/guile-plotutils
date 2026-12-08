@@ -38,7 +38,7 @@ jobs:
       # a tag push always moves latest; a manual run only when asked
       LATEST: ${{ github.event_name == 'push' || inputs.latest }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
