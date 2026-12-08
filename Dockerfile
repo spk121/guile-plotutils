@@ -10,7 +10,7 @@
 #   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
 #     guile-plotutils guile myplot.scm
 
-FROM ubuntu:24.04 AS build
+FROM ubuntu:26.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -28,7 +28,7 @@ RUN autoreconf -vif \
  && make check \
  && make install DESTDIR=/stage
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 RUN apt-get update \
  && apt-get install -y --no-install-recommends guile-3.0 libplot2c2 \
  && rm -rf /var/lib/apt/lists/*
